@@ -15,6 +15,7 @@ CTSOut::CTSOut(void)
 	this->epgUtil.Initialize();
 
 	this->enableDecodeFlag = false;
+	this->tlvStream = false;
 	this->emmEnableFlag = false;
 
 	this->nextCtrlID = 1;
@@ -33,6 +34,11 @@ CTSOut::~CTSOut(void)
 void CTSOut::SetChChangeEvent(WORD presumedONID, bool resetEpgUtil)
 {
 	lock_recursive_mutex lock(this->objLock);
+
+	this->tlvStream = false;
+	for( const auto& item : this->serviceUtilMap ){
+		item.second->SetRawStream(false);
+	}
 
 	this->chChangeState = CH_ST_WAIT_PAT;
 	this->chChangeTime = GetU32Tick();
@@ -245,6 +251,57 @@ void CTSOut::AddTSBuff(BYTE* data, DWORD dataSize)
 			EPG_EVENT_INFO* epgInfo;
 			return this->epgUtil.GetEpgInfo(onid, tsid, sid, false, &epgInfo) ? epgInfo->event_id : -1;
 		});
+	}
+}
+
+void CTSOut::AddTLVBuff(const BYTE* data, DWORD dataSize)
+{
+	lock_recursive_mutex lock(this->objLock);
+	if( this->chChangeState == CH_ST_WAIT_PAT && GetU32Tick() - this->chChangeTime < 1000 ){
+		//AddTSBuffと同じく切り替え前のデータは無視する
+		return;
+	}
+	this->tlvStream = true;
+
+	//番組情報の解析には映像などを除いたパケットだけを渡す
+	this->tlvSignalBuff.clear();
+	ForEachTlvPacket(data, dataSize, [this](const BYTE* packet, size_t len) {
+		if( IsTlvSignallingPacket(packet, len) ){
+			this->tlvSignalBuff.insert(this->tlvSignalBuff.end(), packet, packet + len);
+		}
+	});
+	if( this->tlvSignalBuff.empty() == false ){
+		lock_recursive_mutex lock2(this->epgUtilLock);
+		this->epgUtil.AddTLVPacket(this->tlvSignalBuff.data(), (DWORD)this->tlvSignalBuff.size());
+		if( this->epgFile && this->chChangeState == CH_ST_DONE ){
+			fwrite(this->tlvSignalBuff.data(), 1, this->tlvSignalBuff.size(), this->epgFile.get());
+		}
+	}
+
+	WORD onid;
+	WORD tsid;
+	if( this->epgUtil.GetTSID(&onid, &tsid) ){
+		if( this->chChangeState == CH_ST_DONE ){
+			if( onid != this->lastONID || tsid != this->lastTSID ){
+				AddDebugLogFormat(L"★Ch Unexpected Change 0x%04X 0x%04X => 0x%04X 0x%04X", this->lastONID, this->lastTSID, onid, tsid);
+				OnChChanged(onid, tsid);
+			}
+		}else if( this->chChangeState == CH_ST_INIT || onid != this->lastONID || tsid != this->lastTSID ||
+		          GetU32Tick() - this->chChangeTime > 7000 ){
+			AddDebugLogFormat(L"★Ch TLV 0x%04X 0x%04X", onid, tsid);
+			OnChChanged(onid, tsid);
+		}
+	}
+
+	for( const auto& item : this->serviceUtilMap ){
+		item.second->SetRawStream(true);
+		if( this->chChangeState == CH_ST_DONE ){
+			item.second->AddTLVBuff(data, dataSize, [this](WORD onid_, WORD tsid_, WORD sid) -> int {
+				lock_recursive_mutex lock2(this->epgUtilLock);
+				EPG_EVENT_INFO* epgInfo;
+				return this->epgUtil.GetEpgInfo(onid_, tsid_, sid, false, &epgInfo) ? epgInfo->event_id : -1;
+			});
+		}
 	}
 }
 
@@ -794,6 +851,7 @@ bool CTSOut::StartSave(
 		return false;
 	}
 
+	itr->second->SetRawStream(this->tlvStream);
 	return itr->second->StartSave(recParam, saveFolderSub, maxBuffCount);
 }
 

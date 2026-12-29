@@ -1,0 +1,28 @@
+生MMT/TLV(高度BS・高度広帯域CSの4K/8K)の録画について
+
+■概要
+ BonDriverがMMT/TLVを返す場合、TSに変換せずにそのまま扱います。
+ 録画は拡張子 .mmts で、受信したTLVをそのまま保存します。
+ スクランブルはEDCBでは解除しません。解除済みのTLVを渡すBonDriver(BonDriverProxyExの
+ B61=1など)を使ってください。
+
+■できること
+ ・チャンネルスキャン(MH-SDT)
+ ・番組情報の取得と保存(MH-EIT、MH-TOT)
+ ・予約録画、ぴったり録画(MH-EIT[p/f])
+ ・ドロップ数の計数(MMTPのpacket_sequence_number)
+ ・ディスク空き確保の自動削除と、録画済み一覧からの削除(.mmts.errなどの付随ファイルを含む)
+
+■制限
+ ・TLVストリーム全体を保存します(サービスの絞り込みはしません)
+ ・出力プラグインは常に Write_Default になります(Write_OneServiceなどはTSを前提とするため)
+ ・UDP/TCP送信(視聴)、ロゴ取得、映像の情報、イベント共有・イベントリレーには対応していません
+ ・EpgTimerやWebUIでの .mmts の再生には対応していません
+ ・MH-EITのtable_idは 0x8C-0x93を基本情報、0x94-0x9Bを拡張情報として扱います
+ ・Write_Default以外のツール(tspgtxtなど)は .mmts を読めません
+
+■構成
+ Common/TlvUtil.h                  TLVの区切り、MMTPヘッダ、ドロップ計数
+ EpgDataCap3/.../MmtSi.cpp         MMT-SIの解析(同梱のlibaribtlv、C++20)
+ EpgDataCap3 の AddTLVPacketEP     番組情報の入力口
+ Tools/tlvtest                     合成データによる試験(Linux。make -C Tools/tlvtest)

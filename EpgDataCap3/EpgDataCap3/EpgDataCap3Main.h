@@ -19,6 +19,12 @@ public:
 		DWORD size
 		);
 
+	//解析対象のMMT/TLVのデータを読み込ませる
+	void AddTLVPacket(
+		const BYTE* data,
+		DWORD size
+		);
+
 	//解析データの現在のストリームＩＤを取得する
 	//引数：
 	// originalNetworkID		[OUT]現在のoriginalNetworkID。nullptr可

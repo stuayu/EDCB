@@ -1,0 +1,222 @@
+// MMT/TLVの番組情報解析と部品の試験。合成したデータを使う。 make -C Tools/tlvtest
+#include "../../Common/EpgDataCap3Def.h"
+#include "../../Common/TlvUtil.h"
+#include "../../Common/ErrDef.h"
+#include <algorithm>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+extern "C" {
+DWORD InitializeEP(BOOL asyncFlag, DWORD* id);
+DWORD UnInitializeEP(DWORD id);
+DWORD AddTLVPacketEP(DWORD id, const BYTE* data, DWORD size);
+DWORD GetTSIDEP(DWORD id, WORD* originalNetworkID, WORD* transportStreamID);
+DWORD GetServiceListActualEP(DWORD id, DWORD* serviceListSize, SERVICE_INFO** serviceList);
+DWORD GetEpgInfoEP(DWORD id, WORD onid, WORD tsid, WORD sid, BOOL nextFlag, EPG_EVENT_INFO** epgInfo);
+DWORD GetEpgInfoListEP(DWORD id, WORD onid, WORD tsid, WORD sid, DWORD* size, EPG_EVENT_INFO** list);
+}
+
+typedef std::vector<BYTE> B;
+static int failures = 0;
+#define CHECK(x) do{ if( !(x) ){ printf("FAIL line %d: %s\n", __LINE__, #x); failures++; } }while(0)
+
+static void U16(B& b, unsigned v) { b.push_back((BYTE)(v >> 8)); b.push_back((BYTE)v); }
+static void U32(B& b, unsigned v) { U16(b, v >> 16); U16(b, v & 0xFFFF); }
+static void Append(B& b, const B& a) { b.insert(b.end(), a.begin(), a.end()); }
+static void Str(B& b, const std::string& s) { b.insert(b.end(), s.begin(), s.end()); }
+
+static B Tlv(BYTE type, const B& payload)
+{
+	B r = {0x7F, type};
+	U16(r, (unsigned)payload.size());
+	Append(r, payload);
+	return r;
+}
+
+static B Mmtp(WORD packetID, unsigned seq, BYTE payloadType, const B& payload)
+{
+	B r = {0x00, 0x10, 0x61, 0x00, payloadType}; //CID=1, IPヘッダ省略
+	U16(r, packetID);
+	U32(r, 0);
+	U32(r, seq);
+	Append(r, payload);
+	return Tlv(0x03, r);
+}
+
+//CRCは解析器が確かめないので0
+static B Section(BYTE tableID, const B& body, bool syntax = true)
+{
+	B r = {tableID};
+	U16(r, (syntax ? 0xF000 : 0x7000) | (unsigned)(body.size() + 4));
+	Append(r, body);
+	U32(r, 0);
+	return r;
+}
+
+static B Message(WORD packetID, unsigned seq, const B& section)
+{
+	B payload = {0x00, 0x00, 0x80, 0x00, 0x00}; //分割なし, M2セクションメッセージ
+	U16(payload, (unsigned)section.size());
+	Append(payload, section);
+	return Mmtp(packetID, seq, 0x02, payload);
+}
+
+static B Sdt()
+{
+	const std::string provider = "NH";
+	const std::string name = "テレビ";
+	B desc = {0x01, (BYTE)provider.size()};
+	Str(desc, provider);
+	desc.push_back((BYTE)name.size());
+	Str(desc, name);
+	B d;
+	U16(d, 0x8019);
+	d.push_back((BYTE)desc.size());
+	Append(d, desc);
+	B b;
+	U16(b, 0xB110); //tlv_stream_id
+	Append(b, {0xC1, 0, 0});
+	U16(b, 0x000B); //original_network_id
+	b.push_back(0xFF);
+	U16(b, 0x0065); //service_id
+	b.push_back(0xFF);
+	U16(b, 0x8000 | (unsigned)d.size());
+	Append(b, d);
+	return Section(0x9F, b);
+}
+
+//2026-12-30のMJDは61404
+static B Tot(BYTE hourBcd = 0x12)
+{
+	B b;
+	U16(b, 61404);
+	Append(b, {hourBcd, 0x00, 0x00});
+	U16(b, 0xF000);
+	return Section(0xA1, b, false);
+}
+
+static B Event(WORD eventID, BYTE hourBcd, const std::string& name, const std::string& text)
+{
+	B sd;
+	Str(sd, "jpn");
+	sd.push_back((BYTE)name.size());
+	Str(sd, name);
+	U16(sd, (unsigned)text.size());
+	Str(sd, text);
+	B d;
+	U16(d, 0xF001);
+	U16(d, (unsigned)sd.size());
+	Append(d, sd);
+	U16(d, 0x8012);
+	Append(d, {2, 0x01, 0xFF}); //ジャンル
+	B e;
+	U16(e, eventID);
+	U16(e, 61404);
+	Append(e, {hourBcd, 0x00, 0x00});
+	Append(e, {0x01, 0x00, 0x00}); //1時間
+	U16(e, 0x8000 | (unsigned)d.size());
+	Append(e, d);
+	return e;
+}
+
+static B Eit(BYTE tableID, BYTE section, BYTE lastSection, const B& events)
+{
+	B b;
+	U16(b, 0x0065);
+	Append(b, {0xC1, section, lastSection});
+	U16(b, 0xB110);
+	U16(b, 0x000B);
+	Append(b, {lastSection, tableID});
+	Append(b, events);
+	return Section(tableID, b);
+}
+
+int main()
+{
+	setvbuf(stdout, nullptr, _IONBF, 0);
+	B stream;
+	Append(stream, Message(0x8004, 1, Sdt()));
+	Append(stream, Message(0x8005, 1, Tot()));
+	Append(stream, Message(0x8000, 1, Eit(0x8B, 0, 1, Event(100, 0x12, "現在の番組", "説明1"))));
+	Append(stream, Message(0x8000, 2, Eit(0x8B, 1, 1, Event(101, 0x13, "次の番組", "説明2"))));
+	Append(stream, Message(0x8000, 3, Eit(0x8C, 0, 0, Event(200, 0x20, "予定の番組", "説明3"))));
+	Append(stream, Mmtp(0xF300, 1, 0x00, B(100, 0xAA))); //映像
+	Append(stream, Mmtp(0xF300, 4, 0x00, B(100, 0xAA))); //2個欠落
+	Append(stream, Tlv(0xFF, B(10, 0xFF)));
+
+	//任意の位置で区切っても同じ並びになる(先頭のごみは捨てる)
+	B input = {1, 2, 3, 0x7F, 0x00};
+	Append(input, stream);
+	Append(input, stream);
+	B twice = stream;
+	Append(twice, stream);
+	for( size_t step : {1, 7, 100, 4096} ){
+		CTlvAlign align;
+		B out;
+		for( size_t i = 0; i < input.size(); i += step ){
+			align.Push(input.data() + i, std::min(step, input.size() - i), out);
+		}
+		CHECK(out == twice);
+	}
+	CTlvDropCounter drop;
+	drop.Add(stream.data(), stream.size());
+	CHECK(drop.GetDrop() == 2);
+	int signalling = 0;
+	ForEachTlvPacket(stream.data(), stream.size(), [&](const BYTE* p, size_t n) { signalling += IsTlvSignallingPacket(p, n); });
+	CHECK(signalling == 5);
+	CHECK(ToMmtsFileName(L"a/b.c/番組.ts") == L"a/b.c/番組.mmts");
+	CHECK(ToMmtsFileName(L"a/b.c/x") == L"a/b.c/x.mmts");
+	CHECK(ToMmtsRelatedExt(L".ts.err") == L".mmts.err");
+	CHECK(IsMmtsFilePath(L"x.MMTS"));
+
+	DWORD id;
+	CHECK(InitializeEP(FALSE, &id) == NO_ERR);
+	CHECK(AddTLVPacketEP(id, stream.data(), (DWORD)stream.size()) == NO_ERR);
+	WORD onid = 0;
+	WORD tsid = 0;
+	CHECK(GetTSIDEP(id, &onid, &tsid) == NO_ERR);
+	CHECK(onid == 0x000B && tsid == 0xB110);
+	DWORD n = 0;
+	SERVICE_INFO* services = nullptr;
+	CHECK(GetServiceListActualEP(id, &n, &services) == NO_ERR);
+	CHECK(n == 1);
+	if( n == 1 ){
+		CHECK(services[0].service_id == 0x65);
+		CHECK(services[0].extInfo && std::wstring(services[0].extInfo->service_name) == L"テレビ");
+		CHECK(services[0].extInfo && services[0].extInfo->service_type == 1);
+	}
+	EPG_EVENT_INFO* info = nullptr;
+	CHECK(GetEpgInfoEP(id, onid, tsid, 0x65, FALSE, &info) == NO_ERR);
+	CHECK(info != nullptr);
+	if( info ){
+		CHECK(info->event_id == 100);
+		CHECK(info->start_time.wHour == 12 && info->start_time.wDay == 30 && info->start_time.wMonth == 12);
+		CHECK(info->durationSec == 3600);
+		CHECK(info->shortInfo && std::wstring(info->shortInfo->event_name) == L"現在の番組");
+		CHECK(info->contentInfo && info->contentInfo->listSize == 1);
+	}
+	info = nullptr;
+	CHECK(GetEpgInfoEP(id, onid, tsid, 0x65, TRUE, &info) == NO_ERR);
+	CHECK(info && info->event_id == 101);
+	DWORD count = 0;
+	EPG_EVENT_INFO* list = nullptr;
+	CHECK(GetEpgInfoListEP(id, onid, tsid, 0x65, &count, &list) == NO_ERR);
+	bool found = false;
+	for( DWORD i = 0; i < count; i++ ){
+		found = found || (list[i].event_id == 200 && list[i].start_time.wHour == 20);
+	}
+	CHECK(found);
+
+	//番組が切り替わると次の番組が現在の番組になる
+	B next = Message(0x8005, 2, Tot(0x13));
+	Append(next, Message(0x8000, 4, Eit(0x8B, 0, 1, Event(101, 0x13, "次の番組", "説明2"))));
+	Append(next, Tlv(0xFF, B(10, 0xFF)));
+	CHECK(AddTLVPacketEP(id, next.data(), (DWORD)next.size()) == NO_ERR);
+	info = nullptr;
+	CHECK(GetEpgInfoEP(id, onid, tsid, 0x65, FALSE, &info) == NO_ERR);
+	CHECK(info && info->event_id == 101);
+	UnInitializeEP(id);
+	printf("%s (%d failures)\n", failures ? "NG" : "OK", failures);
+	return failures != 0;
+}

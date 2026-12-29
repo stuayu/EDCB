@@ -235,6 +235,9 @@ void CBonCtrl::CloseBonDriver()
 
 	this->bonUtil.CloseBonDriver();
 	this->packetInit.ClearBuff();
+	this->tlvAlign.Clear();
+	this->tlvBuff.clear();
+	this->tlvMode = false;
 	this->tsBuffList.clear();
 	this->tsFreeList.clear();
 	this->nwCtrlServiceID = 0xFFFF;
@@ -244,7 +247,31 @@ void CBonCtrl::RecvCallback(BYTE* data, DWORD size, DWORD remain, DWORD tsBuffMa
 {
 	BYTE* outData;
 	DWORD outSize;
-	if( data != nullptr && size != 0 && this->packetInit.GetTSData(data, size, &outData, &outSize) ){
+	if( data != nullptr && size != 0 ){
+		//MMT/TLVかどうか調べる。TLVはTSに変換せずそのまま扱う
+		this->tlvOut.clear();
+		this->tlvAlign.Push(data, size, this->tlvOut);
+		if( this->tlvOut.empty() == false ){
+			if( this->tlvMode == false ){
+				this->tlvMode = true;
+				this->packetInit.ClearBuff();
+			}
+			this->tlvNoOutputSize = 0;
+			lock_recursive_mutex lock(this->buffLock);
+			if( this->tlvBuff.size() > (size_t)tsBuffMaxCount * 48128 ){
+				AddDebugLog(L"★tlvBuff MaxOver");
+				this->tlvBuff.clear();
+			}
+			this->tlvBuff.insert(this->tlvBuff.end(), this->tlvOut.begin(), this->tlvOut.end());
+		}else if( this->tlvMode ){
+			//しばらくTLVが得られなければTSの判定に戻す
+			this->tlvNoOutputSize += size;
+			if( this->tlvNoOutputSize > 4 * 1024 * 1024 ){
+				this->tlvMode = false;
+			}
+		}
+	}
+	if( data != nullptr && size != 0 && this->tlvMode == false && this->packetInit.GetTSData(data, size, &outData, &outSize) ){
 		lock_recursive_mutex lock(this->buffLock);
 		while( outSize != 0 ){
 			if( this->tsFreeList.empty() ){
@@ -282,6 +309,7 @@ void CBonCtrl::StatusCallback(float signalLv, int space, int ch)
 void CBonCtrl::AnalyzeThread(CBonCtrl* sys)
 {
 	std::list<vector<BYTE>> data;
+	vector<BYTE> tlvData;
 
 	while( sys->analyzeStopFlag == false ){
 		//バッファからデータ取り出し
@@ -297,11 +325,16 @@ void CBonCtrl::AnalyzeThread(CBonCtrl* sys)
 				data.splice(data.end(), sys->tsBuffList, sys->tsBuffList.begin());
 			}
 			signalLv = sys->statusSignalLv;
+			tlvData.clear();
+			tlvData.swap(sys->tlvBuff);
 		}
 		sys->tsOut.SetSignalLevel(signalLv);
+		if( tlvData.empty() == false ){
+			sys->tsOut.AddTLVBuff(tlvData.data(), (DWORD)tlvData.size());
+		}
 		if( data.empty() == false ){
 			sys->tsOut.AddTSBuff(&data.front().front(), (DWORD)data.front().size());
-		}else{
+		}else if( tlvData.empty() ){
 			sys->analyzeEvent.WaitOne(1000);
 		}
 	}

@@ -37,6 +37,14 @@ public:
 		DWORD size
 		);
 
+	//解析対象のMMT/TLVのデータを読み込ませる(区切り位置は任意)
+	//戻り値：
+	// true（成功）、false（失敗・DLLが未対応）
+	bool AddTLVPacket(
+		const BYTE* data,
+		DWORD size
+		);
+
 	//解析データの現在のストリームＩＤを取得する
 	//戻り値：
 	// true（成功）、false（失敗）
@@ -191,6 +199,7 @@ private:
 	typedef DWORD (WINAPI *InitializeEP3)(BOOL asyncFlag, DWORD* id);
 	typedef DWORD (WINAPI *UnInitializeEP3)(DWORD id);
 	typedef DWORD (WINAPI *AddTSPacketEP3)(DWORD id, BYTE* data, DWORD size);
+	typedef DWORD (WINAPI *AddTLVPacketEP3)(DWORD id, const BYTE* data, DWORD size);
 	typedef DWORD (WINAPI *GetTSIDEP3)(DWORD id, WORD* originalNetworkID, WORD* transportStreamID);
 	typedef DWORD (WINAPI *GetServiceListActualEP3)(DWORD id, DWORD* serviceListSize, SERVICE_INFO** serviceList);
 	typedef DWORD (WINAPI *GetServiceListEpgDBEP3)(DWORD id, DWORD* serviceListSize, SERVICE_INFO** serviceList);
@@ -211,6 +220,7 @@ private:
 	DWORD id;
 	UnInitializeEP3			pfnUnInitializeEP3;
 	AddTSPacketEP3			pfnAddTSPacketEP3;
+	AddTLVPacketEP3 pfnAddTLVPacketEP3 = nullptr;
 	GetTSIDEP3				pfnGetTSIDEP3;
 	GetEpgInfoListEP3		pfnGetEpgInfoListEP3;
 	EnumEpgInfoListEP3		pfnEnumEpgInfoListEP3;

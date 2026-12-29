@@ -48,6 +48,9 @@ public:
 
 	void AddTSBuff(BYTE* data, DWORD dataSize);
 
+	//MMT/TLVのデータ(完全なパケットの並び)を渡す。TSに変換せずに扱う
+	void AddTLVBuff(const BYTE* data, DWORD dataSize);
+
 	//ロゴの更新を調べる
 	//引数：
 	// logoTypeFlags	[IN]フラグ(ロゴタイプnを取得するとき下位からnビット目をセットする)
@@ -360,6 +363,9 @@ protected:
 	vector<BYTE> decodeBuff;
 
 	bool enableDecodeFlag;
+	//現在のチャンネルがMMT/TLVか
+	bool tlvStream;
+	vector<BYTE> tlvSignalBuff;
 	bool emmEnableFlag;
 
 	map<DWORD, std::unique_ptr<COneServiceUtil>> serviceUtilMap; //キー識別ID

@@ -26,6 +26,17 @@ void CEpgDataCap3Main::AddTSPacket(
 	this->decodeUtilClass.AddTSData(data, size);
 }
 
+//解析対象のMMT/TLVのデータを読み込ませる
+void CEpgDataCap3Main::AddTLVPacket(
+	const BYTE* data,
+	DWORD size
+	)
+{
+	lock_recursive_mutex lock(this->utilLock);
+
+	this->decodeUtilClass.AddTLVData(data, size);
+}
+
 //解析データの現在のストリームＩＤを取得する
 //引数：
 // originalNetworkID		[OUT]現在のoriginalNetworkID。nullptr可

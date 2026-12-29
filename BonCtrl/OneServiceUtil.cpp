@@ -1,5 +1,6 @@
 ﻿#include "stdafx.h"
 #include "OneServiceUtil.h"
+#include "../Common/TlvUtil.h"
 
 
 COneServiceUtil::COneServiceUtil(bool sendUdpTcp_)
@@ -158,7 +159,9 @@ void COneServiceUtil::AddTSBuff(
 			this->sendUdp.AddSendData(this->buff.data(), (DWORD)this->buff.size());
 			this->sendTcp.AddSendData(this->buff.data(), (DWORD)this->buff.size());
 		}else{
-			this->writeFile.AddTSBuff(this->buff.data(), (DWORD)this->buff.size());
+			if( this->recordRaw == false ){
+				this->writeFile.AddTSBuff(this->buff.data(), (DWORD)this->buff.size());
+			}
 		}
 		this->dropCount.AddData(this->buff.data(), (DWORD)this->buff.size());
 	}
@@ -179,6 +182,13 @@ void COneServiceUtil::AddTSBuff(
 			StratPittariRec();
 			this->lastPMTVer = pmtVersion;
 		}
+	}
+	CheckPittariEvent(funcGetPresent);
+}
+
+void COneServiceUtil::CheckPittariEvent(const std::function<int(WORD, WORD, WORD)>& funcGetPresent)
+{
+	if( this->pittariState == PITTARI_START ){
 		if( funcGetPresent ){
 			int eventID = funcGetPresent(this->pittariRecParam.pittariONID, this->pittariRecParam.pittariTSID, this->pittariRecParam.pittariSID);
 			if( eventID >= 0 ){
@@ -203,6 +213,22 @@ void COneServiceUtil::AddTSBuff(
 			}
 		}
 	}
+}
+
+void COneServiceUtil::AddTLVBuff(
+	const BYTE* data,
+	DWORD size,
+	const std::function<int(WORD, WORD, WORD)>& funcGetPresent
+	)
+{
+	//UDP/TCP送信はTSを前提とするので対象外
+	if( this->sendUdpTcp == false ){
+		if( this->recordRaw ){
+			this->writeFile.AddTSBuff(const_cast<BYTE*>(data), size);
+		}
+		this->dropCount.AddTLVData(data, size);
+	}
+	CheckPittariEvent(funcGetPresent);
 }
 
 //出力状態をクリアする（チャンネル変更など）
@@ -232,8 +258,7 @@ bool COneServiceUtil::StartSave(
 	if( this->writeFile.IsRec() == false && this->pittariState == PITTARI_NONE ){
 		if( recParam.pittariFlag == 0 ){
 			AddDebugLog(L"*:StartSave");
-			return this->writeFile.StartSave(recParam.fileName, recParam.overWriteFlag != 0, recParam.createSize,
-			                                 recParam.saveFolder, saveFolderSub, maxBuffCount);
+			return StartWrite(recParam, saveFolderSub, maxBuffCount);
 		}else{
 			AddDebugLog(L"*:StartSave pittariFlag");
 			this->pittariRecParam = recParam;
@@ -250,12 +275,35 @@ bool COneServiceUtil::StartSave(
 	return false;
 }
 
+bool COneServiceUtil::StartWrite(
+	const SET_CTRL_REC_PARAM& recParam,
+	const vector<wstring>& saveFolderSub,
+	int maxBuffCount
+)
+{
+	this->recordRaw = this->rawStream;
+	wstring fileName = recParam.fileName;
+	vector<REC_FILE_SET_INFO> saveFolder = recParam.saveFolder;
+	if( this->recordRaw ){
+		//MMT/TLVは.mmtsとして保存する。WritePlugInはTSを前提とするものがあるので標準のものに限る
+		fileName = ToMmtsFileName(fileName);
+		for( REC_FILE_SET_INFO& item : saveFolder ){
+			item.writePlugIn.clear();
+			if( item.recFileName.empty() == false ){
+				item.recFileName = ToMmtsFileName(item.recFileName);
+			}
+		}
+		AddDebugLog(L"*:StartSave MMT/TLV");
+	}
+	return this->writeFile.StartSave(fileName, recParam.overWriteFlag != 0, recParam.createSize,
+	                                 saveFolder, saveFolderSub, maxBuffCount);
+}
+
 void COneServiceUtil::StratPittariRec()
 {
 	if( this->writeFile.IsRec() == false && this->pittariState == PITTARI_START ){
 		AddDebugLog(L"*:StratPittariRec");
-		if( this->writeFile.StartSave(this->pittariRecParam.fileName, this->pittariRecParam.overWriteFlag != 0, this->pittariRecParam.createSize,
-		                              this->pittariRecParam.saveFolder, this->pittariSaveFolderSub, this->pittariMaxBuffCount) == false ){
+		if( StartWrite(this->pittariRecParam, this->pittariSaveFolderSub, this->pittariMaxBuffCount) == false ){
 			this->pittariState = PITTARI_END;
 			this->pittariRecParam.fileName.clear();
 			this->pittariSubRec = false;

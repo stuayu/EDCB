@@ -272,8 +272,68 @@ void CDecodeUtil::ChangeTSIDClear(WORD noClearPid)
 	}
 }
 
+void CDecodeUtil::ClearMmt()
+{
+	this->mmtSi.reset();
+	this->mmtSdtReceived = false;
+	this->mmtServices.clear();
+}
+
+void CDecodeUtil::AddTLVData(const BYTE* data, DWORD size)
+{
+	if( !this->mmtSi ){
+		//TSから切り替わった
+		ChangeTSIDClear(0);
+		this->mmtSi.reset(new CMmtSi(*this));
+	}
+	this->mmtSi->Push(data, size);
+}
+
+void CDecodeUtil::OnMmtSdt(unsigned short originalNetworkID, unsigned short tlvStreamID, const std::vector<MMT_SI_SERVICE>& services)
+{
+	if( this->mmtSdtReceived && (this->mmtONID != originalNetworkID || this->mmtTSID != tlvStreamID) ){
+		//ストリームが変わった(解析器は呼び出し中なので作り直さない)
+		this->totTime = 0;
+		if( this->epgDBUtil ){
+			this->epgDBUtil->SetStreamChangeEvent();
+			this->epgDBUtil->ClearSectionStatus();
+		}
+	}
+	this->mmtSdtReceived = true;
+	this->mmtONID = originalNetworkID;
+	this->mmtTSID = tlvStreamID;
+	this->mmtServices = services;
+	if( this->epgDBUtil ){
+		this->epgDBUtil->AddMmtService(originalNetworkID, tlvStreamID, services);
+	}
+}
+
+void CDecodeUtil::OnMmtEit(const MMT_SI_EIT& eit)
+{
+	if( this->epgDBUtil ){
+		LONGLONG time = 0;
+		DWORD tick;
+		if( GetNowTime(&time, &tick) ){
+			time += (GetU32Tick() - tick) * (I64_1SEC / 1000);
+		}
+		this->epgDBUtil->AddMmtEIT(eit, time);
+	}
+}
+
+void CDecodeUtil::OnMmtTot(long long unixMsec)
+{
+	//UNIX時刻からJSTの100ナノ秒単位へ
+	this->totTime = unixMsec * 10000 + 116444736000000000LL + I64_UTIL_TIMEZONE;
+	this->totTimeTick = GetU32Tick();
+}
+
 void CDecodeUtil::AddTSData(BYTE* data, DWORD size)
 {
+	if( this->mmtSi ){
+		//MMT/TLVから切り替わった
+		ClearMmt();
+		ChangeTSIDClear(0);
+	}
 	for( DWORD i = 0; i + 188 <= size; i += 188 ){
 		CTSPacketUtil tsPacket;
 		if( tsPacket.Set188TS(data + i, 188) && tsPacket.PID != 0x1FFF ){
@@ -1018,6 +1078,13 @@ BOOL CDecodeUtil::GetTSID(
 	WORD* transportStreamID
 	)
 {
+	if( this->mmtSdtReceived ){
+		if( originalNetworkID ){
+			*originalNetworkID = this->mmtONID;
+		}
+		*transportStreamID = this->mmtTSID;
+		return TRUE;
+	}
 	if( this->sdtActualInfo.empty() == false ){
 		if( originalNetworkID ){
 			*originalNetworkID = (WORD)this->sdtActualInfo.begin()->second.GetNumber(Desc::original_network_id);
@@ -1053,6 +1120,28 @@ BOOL CDecodeUtil::GetServiceListActual(
 	SERVICE_INFO** serviceList_
 	)
 {
+	if( this->mmtSdtReceived ){
+		*serviceListSize = (DWORD)this->mmtServices.size();
+		this->serviceList.reset(new SERVICE_INFO[*serviceListSize]);
+		this->serviceDBList.reset(new EPGDB_SERVICE_INFO[*serviceListSize]);
+		this->serviceAdapterList.reset(new CServiceInfoAdapter[*serviceListSize]);
+		for( DWORD i = 0; i < *serviceListSize; i++ ){
+			EPGDB_SERVICE_INFO& item = this->serviceDBList[i];
+			item = EPGDB_SERVICE_INFO();
+			item.ONID = this->mmtONID;
+			item.TSID = this->mmtTSID;
+			item.SID = this->mmtServices[i].serviceID;
+			item.service_type = this->mmtServices[i].serviceType;
+			UTF8toW(this->mmtServices[i].providerName, item.service_provider_name);
+			UTF8toW(this->mmtServices[i].serviceName, item.service_name);
+			//高度BS(0x000B)と高度広帯域CS(0x000C)
+			item.network_name = this->mmtONID == 0x000B ? L"BS4K" : this->mmtONID == 0x000C ? L"CS4K" : L"MMT/TLV";
+			item.ts_name = item.network_name;
+			this->serviceList[i] = this->serviceAdapterList[i].Create(&item);
+		}
+		*serviceList_ = this->serviceList.get();
+		return TRUE;
+	}
 	if( this->nitActualInfo.empty() || this->sdtActualInfo.empty() ){
 		return GetServiceListSIT(serviceListSize, serviceList_);
 	}else{

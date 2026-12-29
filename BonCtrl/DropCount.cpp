@@ -39,6 +39,18 @@ void CDropCount::AddData(const BYTE* data, DWORD size)
 			}
 		}
 	}
+	CheckLog();
+}
+
+void CDropCount::AddTLVData(const BYTE* data, DWORD size)
+{
+	this->tlvCounter.Add(data, size);
+	this->drop = this->tlvCounter.GetDrop();
+	CheckLog();
+}
+
+void CDropCount::CheckLog()
+{
 	DWORD tick = GetU32Tick();
 	if( tick - this->lastLogTime > 5000 ){
 		if( this->lastLogDrop < this->drop ||
@@ -69,6 +81,7 @@ void CDropCount::AddData(const BYTE* data, DWORD size)
 void CDropCount::Clear()
 {
 	this->infoList.clear();
+	this->tlvCounter.Clear();
 	this->drop = 0;
 	this->scramble = 0;
 	this->log.clear();
@@ -176,6 +189,13 @@ void CDropCount::SaveLog(const wstring& filePath, bool asUtf8)
 		buff += this->log;
 
 		string strA;
+		for( const auto& item : this->tlvCounter.GetInfo() ){
+			char line[128];
+			sprintf_s(line, "CID: 0x%04X  PID: 0x%04X  Total:%9llu  Drop:%9llu%s",
+			          item.first >> 16, item.first & 0xFFFF, item.second.total, item.second.drop, newLine);
+			buff += line;
+		}
+
 		for( const DROP_INFO& item : this->infoList ){
 			LPCSTR desc = "";
 			switch( item.first ){

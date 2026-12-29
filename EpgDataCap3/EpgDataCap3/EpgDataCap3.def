@@ -16,3 +16,4 @@ EXPORTS
 	SetDebugLogCallbackEP	@15
 	SetLogoTypeFlagsEP	@16
 	EnumLogoListEP		@17
+	AddTLVPacketEP		@18

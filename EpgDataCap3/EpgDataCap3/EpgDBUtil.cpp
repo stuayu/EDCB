@@ -26,9 +26,56 @@ void CEpgDBUtil::SetStreamChangeEvent()
 
 BOOL CEpgDBUtil::AddEIT(WORD PID, const Desc::CDescriptor& eit, LONGLONG streamTime)
 {
-	WORD original_network_id = (WORD)eit.GetNumber(Desc::original_network_id);
-	WORD transport_stream_id = (WORD)eit.GetNumber(Desc::transport_stream_id);
-	WORD service_id = (WORD)eit.GetNumber(Desc::service_id);
+	EIT_SECTION section;
+	section.PID = PID;
+	section.original_network_id = (WORD)eit.GetNumber(Desc::original_network_id);
+	section.transport_stream_id = (WORD)eit.GetNumber(Desc::transport_stream_id);
+	section.service_id = (WORD)eit.GetNumber(Desc::service_id);
+	section.table_id = (BYTE)eit.GetNumber(Desc::table_id);
+	section.version_number = (BYTE)eit.GetNumber(Desc::version_number);
+	section.section_number = (BYTE)eit.GetNumber(Desc::section_number);
+	section.last_section_number = (BYTE)eit.GetNumber(Desc::last_section_number);
+	section.segment_last_section_number = (BYTE)eit.GetNumber(Desc::segment_last_section_number);
+	section.last_table_id = (BYTE)eit.GetNumber(Desc::last_table_id);
+	section.eventCount = 0;
+	Desc::CDescriptor::CLoopPointer lp;
+	if( eit.EnterLoop(lp) ){
+		section.eventCount = eit.GetLoopSize(lp);
+	}
+	return AddEITSection(section, streamTime,
+		[&](DWORD i) {
+			eit.SetLoopIndex(lp, i);
+			EIT_EVENT ev;
+			ev.event_id = (WORD)eit.GetNumber(Desc::event_id, lp);
+			ev.start_time = 0;
+			DWORD mjd = eit.GetNumber(Desc::start_time_mjd, lp);
+			DWORD bcd = eit.GetNumber(Desc::start_time_bcd, lp);
+			if( mjd != 0xFFFF || bcd != 0xFFFFFF ){
+				ev.start_time = MJDtoI64Time(mjd, bcd);
+			}
+			ev.duration = eit.GetNumber(Desc::d_duration, lp);
+			if( ev.duration != 0xFFFFFF ){
+				DWORD d = ev.duration;
+				ev.duration = (d >> 20 & 15) * 36000 + (d >> 16 & 15) * 3600 + (d >> 12 & 15) * 600 +
+				              (d >> 8 & 15) * 60 + (d >> 4 & 15) * 10 + (d & 15);
+			}
+			ev.running_status = (BYTE)eit.GetNumber(Desc::running_status, lp);
+			ev.free_CA_mode = eit.GetNumber(Desc::free_CA_mode, lp) != 0;
+			return ev;
+		},
+		[&](EPGDB_EVENT_INFO* info, DWORD) { return AddExtEvent(info, eit, lp); },
+		[&](EPGDB_EVENT_INFO* info, DWORD) { AddBasicInfo(info, eit, lp, section.original_network_id, section.transport_stream_id); });
+}
+
+BOOL CEpgDBUtil::AddEITSection(const EIT_SECTION& section, LONGLONG streamTime,
+	const std::function<EIT_EVENT(DWORD)>& getEvent,
+	const std::function<BOOL(EPGDB_EVENT_INFO*, DWORD)>& addExt,
+	const std::function<void(EPGDB_EVENT_INFO*, DWORD)>& addBasic)
+{
+	WORD PID = section.PID;
+	WORD original_network_id = section.original_network_id;
+	WORD transport_stream_id = section.transport_stream_id;
+	WORD service_id = section.service_id;
 	ULONGLONG key = Create64Key(original_network_id, transport_stream_id, service_id);
 
 	//サービスのmapを取得
@@ -42,19 +89,15 @@ BOOL CEpgDBUtil::AddEIT(WORD PID, const Desc::CDescriptor& eit, LONGLONG streamT
 		serviceInfo = &itr->second;
 	}
 
-	BYTE table_id = (BYTE)eit.GetNumber(Desc::table_id);
-	BYTE version_number = (BYTE)eit.GetNumber(Desc::version_number);
-	BYTE section_number = (BYTE)eit.GetNumber(Desc::section_number);
+	BYTE table_id = section.table_id;
+	BYTE version_number = section.version_number;
+	BYTE section_number = section.section_number;
 	SI_TAG siTag;
 	siTag.tableID = table_id;
 	siTag.version = version_number;
 	siTag.time = (DWORD)(streamTime / (10 * I64_1SEC));
 
-	DWORD eventLoopSize = 0;
-	Desc::CDescriptor::CLoopPointer lp;
-	if( eit.EnterLoop(lp) ){
-		eventLoopSize = eit.GetLoopSize(lp);
-	}
+	DWORD eventLoopSize = section.eventCount;
 	if( table_id <= 0x4F && section_number <= 1 ){
 		//[p/f]
 		if( siTag.time == 0 ){
@@ -81,23 +124,14 @@ BOOL CEpgDBUtil::AddEIT(WORD PID, const Desc::CDescriptor& eit, LONGLONG streamT
 	}
 	//イベントごとに更新必要が判定
 	for( DWORD i = 0; i < eventLoopSize; i++ ){
-		eit.SetLoopIndex(lp, i);
-		WORD event_id = (WORD)eit.GetNumber(Desc::event_id, lp);
-		LONGLONG start_time = 0;
-		DWORD mjd = eit.GetNumber(Desc::start_time_mjd, lp);
-		DWORD bcd = eit.GetNumber(Desc::start_time_bcd, lp);
-		if( mjd != 0xFFFF || bcd != 0xFFFFFF ){
-			start_time = MJDtoI64Time(mjd, bcd);
-		}
-		DWORD duration = eit.GetNumber(Desc::d_duration, lp);
-		if( duration != 0xFFFFFF ){
-			duration = (duration >> 20 & 15) * 36000 + (duration >> 16 & 15) * 3600 + (duration >> 12 & 15) * 600 +
-			           (duration >> 8 & 15) * 60 + (duration >> 4 & 15) * 10 + (duration & 15);
-		}
+		EIT_EVENT ev = getEvent(i);
+		WORD event_id = ev.event_id;
+		LONGLONG start_time = ev.start_time;
+		DWORD duration = ev.duration;
 		map<WORD, EVENT_INFO>::iterator itrEvent;
 		EVENT_INFO* eventInfo = nullptr;
 
-		if( eit.GetNumber(Desc::running_status, lp) == 1 || eit.GetNumber(Desc::running_status, lp) == 3 ){
+		if( ev.running_status == 1 || ev.running_status == 3 ){
 			//非実行中または停止中
 			AddDebugLogFormat(L"★非実行中または停止中イベント ONID:0x%04x TSID:0x%04x SID:0x%04x EventID:0x%04x",
 				original_network_id,  transport_stream_id, service_id, event_id
@@ -192,7 +226,7 @@ BOOL CEpgDBUtil::AddEIT(WORD PID, const Desc::CDescriptor& eit, LONGLONG streamT
 				}
 				eventInfo->db.DurationFlag = duration != 0xFFFFFF;
 				eventInfo->db.durationSec = duration != 0xFFFFFF ? duration : 0;
-				eventInfo->db.freeCAFlag = eit.GetNumber(Desc::free_CA_mode, lp) != 0;
+				eventInfo->db.freeCAFlag = ev.free_CA_mode;
 				eventInfo->time = siTag.time;
 			}
 			//記述子はテーブルバージョンも加味して更新(単に効率のため)
@@ -200,7 +234,7 @@ BOOL CEpgDBUtil::AddEIT(WORD PID, const Desc::CDescriptor& eit, LONGLONG streamT
 				if( version_number != eventInfo->tagExt.version ||
 				    table_id != eventInfo->tagExt.tableID ||
 				    siTag.time > eventInfo->tagExt.time + 180 ){
-					if( AddExtEvent(&eventInfo->db, eit, lp) != FALSE ){
+					if( addExt(&eventInfo->db, i) != FALSE ){
 						eventInfo->tagExt = siTag;
 					}
 				}else{
@@ -216,7 +250,7 @@ BOOL CEpgDBUtil::AddEIT(WORD PID, const Desc::CDescriptor& eit, LONGLONG streamT
 					if( version_number != eventInfo->tagBasic.version ||
 					    table_id != eventInfo->tagBasic.tableID ||
 					    siTag.time > eventInfo->tagBasic.time + 180 ){
-						AddBasicInfo(&eventInfo->db, eit, lp, original_network_id, transport_stream_id);
+						addBasic(&eventInfo->db, i);
 					}
 					eventInfo->tagBasic = siTag;
 				}
@@ -245,7 +279,7 @@ BOOL CEpgDBUtil::AddEIT(WORD PID, const Desc::CDescriptor& eit, LONGLONG streamT
 			//第0セグメント以外のセクションを無視
 			std::fill_n(serviceInfo->sectionList[0].ignoreFlags + 1, array_size(serviceInfo->sectionList[0].ignoreFlags) - 1, (BYTE)0xFF);
 			//第0セグメントの送られないセクションを無視
-			for( int i = eit.GetNumber(Desc::segment_last_section_number) % 8 + 1; i < 8; i++ ){
+			for( int i = section.segment_last_section_number % 8 + 1; i < 8; i++ ){
 				serviceInfo->sectionList[0].ignoreFlags[0] |= 1 << i;
 			}
 			serviceInfo->sectionList[0].version = version_number + 1;
@@ -257,7 +291,7 @@ BOOL CEpgDBUtil::AddEIT(WORD PID, const Desc::CDescriptor& eit, LONGLONG streamT
 		if( table_id > 0x4F ){
 			BYTE& lastTableID = table_id % 16 >= 8 ? serviceInfo->lastTableIDExt : serviceInfo->lastTableID;
 			SECTION_FLAG_INFO* sectionList = table_id % 16 >= 8 ? serviceInfo->sectionExtList : serviceInfo->sectionList;
-			if( lastTableID != eit.GetNumber(Desc::last_table_id) ){
+			if( lastTableID != section.last_table_id ){
 				lastTableID = 0;
 			}else if( sectionList[table_id % 8].version != 0 &&
 			          sectionList[table_id % 8].version != version_number + 1 ){
@@ -268,21 +302,21 @@ BOOL CEpgDBUtil::AddEIT(WORD PID, const Desc::CDescriptor& eit, LONGLONG streamT
 				//リセット
 				SECTION_FLAG_INFO infoZero = {};
 				std::fill_n(sectionList, 8, infoZero);
-				for( int i = eit.GetNumber(Desc::last_table_id) % 8 + 1; i < 8; i++ ){
+				for( int i = section.last_table_id % 8 + 1; i < 8; i++ ){
 					//送られないテーブルのセクションを無視
 					std::fill_n(sectionList[i].ignoreFlags, array_size(sectionList[0].ignoreFlags), (BYTE)0xFF);
 				}
-				lastTableID = (BYTE)eit.GetNumber(Desc::last_table_id);
+				lastTableID = section.last_table_id;
 			}
 			//送られないセグメントのセクションを無視
-			std::fill_n(sectionList[table_id % 8].ignoreFlags + (BYTE)eit.GetNumber(Desc::last_section_number) / 8 + 1,
-			            array_size(sectionList[0].ignoreFlags) - (BYTE)eit.GetNumber(Desc::last_section_number) / 8 - 1, (BYTE)0xFF);
+			std::fill_n(sectionList[table_id % 8].ignoreFlags + section.last_section_number / 8 + 1,
+			            array_size(sectionList[0].ignoreFlags) - section.last_section_number / 8 - 1, (BYTE)0xFF);
 			if( table_id % 8 == 0 && streamTime > 0 ){
 				//放送済みセグメントのセクションを無視
 				std::fill_n(sectionList[0].ignoreFlags, streamTime / (3 * 60 * 60 * I64_1SEC) % 8, (BYTE)0xFF);
 			}
 			//このセグメントの送られないセクションを無視
-			for( int i = eit.GetNumber(Desc::segment_last_section_number) % 8 + 1; i < 8; i++ ){
+			for( int i = section.segment_last_section_number % 8 + 1; i < 8; i++ ){
 				sectionList[table_id % 8].ignoreFlags[section_number / 8] |= 1 << i;
 			}
 			sectionList[table_id % 8].version = version_number + 1;
@@ -878,6 +912,118 @@ BOOL CEpgDBUtil::AddSDT(const Desc::CDescriptor& sdt)
 	}
 
 	return TRUE;
+}
+
+void CEpgDBUtil::AddMmtEIT(const MMT_SI_EIT& eit, LONGLONG streamTime)
+{
+	//MH-EITのtable_idをTSのEITに対応させる: [p/f]0x8B、[schedule basic]0x8C-0x93、[schedule extended]0x94-0x9B
+	auto toTsTableID = [](BYTE id) -> BYTE { return id == 0x8B ? 0x4E : id >= 0x8C && id <= 0x9B ? (BYTE)(0x50 + id - 0x8C) : 0; };
+	EIT_SECTION section;
+	section.PID = 0x0012; //H-EITとして扱う
+	section.original_network_id = eit.originalNetworkID;
+	section.transport_stream_id = eit.tlvStreamID;
+	section.service_id = eit.serviceID;
+	section.table_id = toTsTableID(eit.tableID);
+	section.version_number = eit.version;
+	section.section_number = eit.sectionNumber;
+	section.last_section_number = eit.lastSectionNumber;
+	section.segment_last_section_number = eit.segmentLastSectionNumber;
+	section.last_table_id = toTsTableID(eit.lastTableID);
+	section.eventCount = (DWORD)eit.events.size();
+	if( section.table_id == 0 ){
+		return;
+	}
+	auto utf8 = [](const string& src) {
+		wstring ret;
+		UTF8toW(src, ret);
+		return ret;
+	};
+	AddEITSection(section, streamTime,
+		[&](DWORD i) {
+			const MMT_SI_EVENT& src = eit.events[i];
+			EIT_EVENT ev;
+			ev.event_id = src.eventID;
+			//UNIX時刻からJSTの100ナノ秒単位へ
+			ev.start_time = src.hasStartTime ? src.startTimeUnixMsec * 10000 + 116444736000000000LL + I64_UTIL_TIMEZONE : 0;
+			ev.duration = src.hasDuration ? src.durationSec : 0xFFFFFF;
+			ev.running_status = src.runningStatus;
+			ev.free_CA_mode = src.freeCAMode;
+			return ev;
+		},
+		[&](EPGDB_EVENT_INFO* info, DWORD i) -> BOOL {
+			const MMT_SI_EVENT& src = eit.events[i];
+			if( src.extendedText.empty() && src.extendedItems.empty() ){
+				return FALSE;
+			}
+			wstring text;
+			for( const auto& item : src.extendedItems ){
+				if( item.first.empty() == false ){
+					text += L"- " + utf8(item.first) + L"\r\n";
+				}
+				EscapeHyphenSpaceAndAppend(text, utf8(item.second));
+				text += L"\r\n";
+			}
+			EscapeHyphenSpaceAndAppend(text, utf8(src.extendedText));
+			info->hasExtInfo = true;
+			info->extInfo.text_char.swap(text);
+			return TRUE;
+		},
+		[&](EPGDB_EVENT_INFO* info, DWORD i) {
+			const MMT_SI_EVENT& src = eit.events[i];
+			info->hasShortInfo = src.eventName.empty() == false || src.text.empty() == false;
+			info->shortInfo.event_name = utf8(src.eventName);
+			info->shortInfo.text_char = utf8(src.text);
+			info->hasContentInfo = src.genres.empty() == false;
+			info->contentInfo.nibbleList.clear();
+			for( const auto& g : src.genres ){
+				EPGDB_CONTENT_DATA item;
+				item.content_nibble_level_1 = g[0];
+				item.content_nibble_level_2 = g[1];
+				item.user_nibble_1 = g[2];
+				item.user_nibble_2 = g[3];
+				info->contentInfo.nibbleList.push_back(item);
+			}
+			info->hasComponentInfo = false;
+			info->hasAudioInfo = src.audios.empty() == false;
+			info->audioInfo.componentList.clear();
+			for( const MMT_SI_AUDIO& a : src.audios ){
+				EPGDB_AUDIO_COMPONENT_INFO_DATA item;
+				item.stream_content = a.streamContent;
+				item.component_type = a.componentType;
+				item.component_tag = a.componentTag;
+				item.stream_type = a.streamType;
+				item.simulcast_group_tag = a.simulcastGroupTag;
+				item.ES_multi_lingual_flag = a.multiLingual;
+				item.main_component_flag = a.mainComponent;
+				item.quality_indicator = a.qualityIndicator;
+				item.sampling_rate = a.samplingRate;
+				item.text_char = utf8(a.text);
+				info->audioInfo.componentList.push_back(item);
+			}
+			info->eventGroupInfoGroupType = 0;
+			info->eventRelayInfoGroupType = 0;
+		});
+}
+
+void CEpgDBUtil::AddMmtService(WORD onid, WORD tsid, const std::vector<MMT_SI_SERVICE>& services)
+{
+	DWORD key = (DWORD)onid << 16 | tsid;
+	map<DWORD, DB_TS_INFO>::iterator itrTS = this->serviceInfoList.find(key);
+	if( itrTS == this->serviceInfoList.end() ){
+		DB_TS_INFO info;
+		info.remote_control_key_id = 0;
+		itrTS = this->serviceInfoList.emplace(key, info).first;
+	}
+	for( const MMT_SI_SERVICE& src : services ){
+		EPGDB_SERVICE_INFO item = {};
+		item.ONID = onid;
+		item.TSID = tsid;
+		item.SID = src.serviceID;
+		item.service_type = src.serviceType;
+		UTF8toW(src.providerName, item.service_provider_name);
+		UTF8toW(src.serviceName, item.service_name);
+		itrTS->second.serviceList.emplace(item.SID, item);
+	}
 }
 
 //指定サービスの全EPG情報を取得する

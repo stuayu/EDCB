@@ -1,5 +1,7 @@
 ﻿#pragma once
 
+#include "../Common/TlvUtil.h"
+
 #include "../Common/StructDef.h"
 #include "../Common/EpgTimerUtil.h"
 #include "../Common/StringUtil.h"
@@ -424,6 +426,12 @@ protected:
 
 	std::recursive_mutex buffLock;
 	std::list<vector<BYTE>> tsBuffList;
+	//MMT/TLVの受信中はtsBuffListではなくこちらを使う
+	CTlvAlign tlvAlign;
+	vector<BYTE> tlvOut;
+	vector<BYTE> tlvBuff;
+	bool tlvMode = false;
+	size_t tlvNoOutputSize = 0;
 	std::list<vector<BYTE>> tsFreeList;
 	float statusSignalLv;
 	int viewSpace;

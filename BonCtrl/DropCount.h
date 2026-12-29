@@ -1,11 +1,16 @@
 ﻿#pragma once
 
+#include "../Common/TlvUtil.h"
+
 class CDropCount
 {
 public:
 	CDropCount(void);
 
 	void AddData(const BYTE* data, DWORD size);
+
+	//MMT/TLV(完全なパケットの並び)のドロップを数える
+	void AddTLVData(const BYTE* data, DWORD size);
 
 	void Clear();
 	ULONGLONG GetDropCount();
@@ -29,6 +34,7 @@ protected:
 	};
 
 	vector<DROP_INFO> infoList;
+	CTlvDropCounter tlvCounter;
 	ULONGLONG drop;
 	ULONGLONG scramble;
 	string log;
@@ -41,6 +47,7 @@ protected:
 	vector<pair<WORD, wstring>> pidName;
 protected:
 	void CheckCounter(const BYTE* packet, DROP_INFO* info);
+	void CheckLog();
 
 };
 

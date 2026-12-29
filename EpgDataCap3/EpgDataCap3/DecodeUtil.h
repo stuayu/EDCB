@@ -1,17 +1,20 @@
 ﻿#pragma once
 
 #include "EpgDBUtil.h"
+#include "MmtSi.h"
 #include "../../Common/TSPacketUtil.h"
 #include "../../Common/TSBuffUtil.h"
 #include "../../Common/EpgDataCap3Def.h"
 
-class CDecodeUtil
+class CDecodeUtil : public IMmtSiSink
 {
 public:
 	CDecodeUtil(void);
 
 	void SetEpgDB(CEpgDBUtil* epgDBUtil_);
 	void AddTSData(BYTE* data, DWORD size);
+	//MMT/TLVのデータ(区切り位置は任意)
+	void AddTLVData(const BYTE* data, DWORD size);
 
 	//取得するロゴタイプをフラグで指定する
 	void SetLogoTypeFlags(
@@ -54,6 +57,18 @@ public:
 
 protected:
 	CEpgDBUtil* epgDBUtil;
+
+	//MMT/TLVを入力しているときだけ使う
+	std::unique_ptr<CMmtSi> mmtSi;
+	bool mmtSdtReceived = false;
+	WORD mmtONID = 0;
+	WORD mmtTSID = 0;
+	std::vector<MMT_SI_SERVICE> mmtServices;
+
+	void ClearMmt();
+	void OnMmtSdt(unsigned short originalNetworkID, unsigned short tlvStreamID, const std::vector<MMT_SI_SERVICE>& services) override;
+	void OnMmtEit(const MMT_SI_EIT& eit) override;
+	void OnMmtTot(long long unixMsec) override;
 
 	AribDescriptor::CDescriptor tableBuff;
 

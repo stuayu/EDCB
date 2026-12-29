@@ -70,6 +70,12 @@ public:
 		WORD tsid
 		);
 
+	//現在のストリームにMMT/TLVかどうかを設定する。次に保存を開始するファイルの形式が決まる
+	void SetRawStream(bool raw) { this->rawStream = raw; }
+
+	//MMT/TLVのデータを扱う。ファイル保存では全体をそのまま書き出す
+	void AddTLVBuff(const BYTE* data, DWORD size, const std::function<int(WORD, WORD, WORD)>& funcGetPresent);
+
 	//ファイル保存を開始する
 	//戻り値：
 	// true（成功）、false（失敗）
@@ -180,6 +186,12 @@ protected:
 	CSendTSTCPDllUtil sendUdp;
 	CSendTSTCPDllUtil sendTcp;
 	CWriteTSFile writeFile;
+	bool rawStream = false;
+	//保存中のファイルがMMT/TLV(.mmts)かどうか
+	bool recordRaw = false;
+
+	void CheckPittariEvent(const std::function<int(WORD, WORD, WORD)>& funcGetPresent);
+	bool StartWrite(const SET_CTRL_REC_PARAM& recParam, const vector<wstring>& saveFolderSub, int maxBuffCount);
 
 	vector<BYTE> buff;
 	CServiceFilter serviceFilter;

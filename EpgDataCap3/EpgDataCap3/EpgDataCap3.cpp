@@ -107,6 +107,31 @@ DWORD WINAPI AddTSPacketEP(
 	return NO_ERR;
 }
 
+//解析対象のMMT/TLVのデータを読み込ませる(区切り位置は任意)
+//戻り値：
+// エラーコード
+//引数：
+// id		[IN]識別ID InitializeEPの戻り値
+// data		[IN]TLVのデータ
+// size		[IN]dataのサイズ
+DLL_EXPORT
+DWORD WINAPI AddTLVPacketEP(
+	DWORD id,
+	const BYTE* data,
+	DWORD size
+	)
+{
+	std::shared_ptr<CEpgDataCap3Main> ptr = g_instMng.find(id);
+	if (ptr == nullptr) {
+		return ERR_NOT_INIT;
+	}
+	if (data == nullptr || size == 0) {
+		return ERR_INVALID_ARG;
+	}
+	ptr->AddTLVPacket(data, size);
+	return NO_ERR;
+}
+
 //解析データの現在のストリームＩＤを取得する
 //古い（EnumEpgInfoListEPが追加される以前の）バージョンでoriginalNetworkIDをnullptrにしてはいけない
 //戻り値：

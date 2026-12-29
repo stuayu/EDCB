@@ -1,5 +1,6 @@
 ﻿#include "stdafx.h"
 #include "EpgDBManager.h"
+#include "../../Common/TlvUtil.h"
 
 #include "../../Common/CommonDef.h"
 #include "../../Common/TimeUtil.h"
@@ -267,6 +268,20 @@ void CEpgDBManager::LoadThread(CEpgDBManager* sys)
 			if( !file ){
 				AddDebugLogFormat(L"Error %ls", path.c_str());
 			}else{
+				//MMT/TLVのファイルは先頭が0x7F
+				bool isTlv = fread(readBuff, 1, 1, file.get()) == 1 && readBuff[0] == 0x7F;
+				rewind(file.get());
+				if( isTlv ){
+					CTlvAlign align;
+					vector<BYTE> packets;
+					for( size_t n; (n = fread(readBuff, 1, sizeof(readBuff), file.get())) != 0; ){
+						packets.clear();
+						align.Push(readBuff, n, packets);
+						if( packets.empty() == false ){
+							epgUtil.AddTLVPacket(packets.data(), (DWORD)packets.size());
+						}
+					}
+				}
 				//PATを送る(ストリームを確実にリセットするため)
 				DWORD seekPos = 0;
 				for( DWORD i = 0; fread(readBuff, 1, 188, file.get()) == 188; i += 188 ){

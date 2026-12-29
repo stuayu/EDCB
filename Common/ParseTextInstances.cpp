@@ -1,5 +1,6 @@
 ﻿#include "stdafx.h"
 #include "ParseTextInstances.h"
+#include "TlvUtil.h"
 #include "TimeUtil.h"
 #include "PathUtil.h"
 
@@ -597,6 +598,9 @@ void CParseRecInfoText::OnDelRecInfo(const REC_FILE_INFO_BASIC& item)
 		for( const wstring& ext : this->customDelExt ){
 			wstring delPath = fs_path(item.recFilePath).replace_extension().native();
 			DeleteFile((delPath + ext).c_str());
+			if( IsMmtsFilePath(item.recFilePath) ){
+				DeleteFile((delPath + ToMmtsRelatedExt(ext)).c_str());
+			}
 			debug = (debug.empty() ? delPath + L'(' : debug + L'|') + ext;
 		}
 		if( debug.empty() == false ){
@@ -608,6 +612,9 @@ void CParseRecInfoText::OnDelRecInfo(const REC_FILE_INFO_BASIC& item)
 			for( const wstring& ext : this->customDelExt ){
 				wstring delPath = fs_path(this->recInfoFolder).append(fs_path(item.recFilePath).stem().native()).native();
 				DeleteFile((delPath + ext).c_str());
+				if( IsMmtsFilePath(item.recFilePath) ){
+					DeleteFile((delPath + ToMmtsRelatedExt(ext)).c_str());
+				}
 				debug = (debug.empty() ? delPath + L'(' : debug + L'|') + ext;
 			}
 			if( debug.empty() == false ){

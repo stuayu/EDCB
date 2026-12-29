@@ -4,11 +4,17 @@
 #include "AribDescriptor.h"
 #include "../../Common/EpgDataCap3Def.h"
 #include "../../Common/EpgTimerUtil.h"
+#include "MmtSi.h"
+#include <functional>
 
 class CEpgDBUtil
 {
 public:
 	BOOL AddEIT(WORD PID, const AribDescriptor::CDescriptor& eit, LONGLONG streamTime);
+
+	//MMT/TLVのMH-EITとMH-SDTを追加する
+	void AddMmtEIT(const MMT_SI_EIT& eit, LONGLONG streamTime);
+	void AddMmtService(WORD onid, WORD tsid, const std::vector<MMT_SI_SERVICE>& services);
 
 	BOOL AddServiceListNIT(const AribDescriptor::CDescriptor& nit);
 	BOOL AddServiceListSIT(WORD TSID, const AribDescriptor::CDescriptor& sit);
@@ -175,6 +181,24 @@ protected:
 
 	CARIB8CharDecode arib;
 protected:
+	//EITのセクション。TSのEITとMH-EITで共通の形(table_idはTSの値)
+	struct EIT_SECTION {
+		WORD PID, original_network_id, transport_stream_id, service_id;
+		BYTE table_id, version_number, section_number, last_section_number;
+		BYTE segment_last_section_number, last_table_id;
+		DWORD eventCount;
+	};
+	struct EIT_EVENT {
+		WORD event_id;
+		LONGLONG start_time; //0は不明
+		DWORD duration;      //0xFFFFFFは不明
+		BYTE running_status;
+		bool free_CA_mode;
+	};
+	BOOL AddEITSection(const EIT_SECTION& section, LONGLONG streamTime,
+	                   const std::function<EIT_EVENT(DWORD)>& getEvent,
+	                   const std::function<BOOL(EPGDB_EVENT_INFO*, DWORD)>& addExt,
+	                   const std::function<void(EPGDB_EVENT_INFO*, DWORD)>& addBasic);
 	void Clear();
 
 	int GetCaptionInfo(const AribDescriptor::CDescriptor& eit, AribDescriptor::CDescriptor::CLoopPointer lp);

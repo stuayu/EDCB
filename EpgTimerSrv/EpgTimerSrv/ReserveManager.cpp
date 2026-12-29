@@ -1,5 +1,6 @@
 ﻿#include "stdafx.h"
 #include "ReserveManager.h"
+#include "../../Common/TlvUtil.h"
 #include "../../Common/PathUtil.h"
 #include "../../Common/TimeUtil.h"
 
@@ -1242,13 +1243,19 @@ void CReserveManager::CheckAutoDel() const
 			vector<pair<UTIL_FIND_DATA, size_t>> findList;
 			for( size_t i = checkIndex; i < mountList.size(); i++ ){
 				if( CompareNoCase(mountList[i], mountList[checkIndex]) == 0 ){
-					EnumFindFile(fs_path(this->setting.delChkList[i]).append(L'*' + this->setting.tsExt),
-					             [&](UTIL_FIND_DATA& findData) -> bool {
-						if( findData.isDir == false && UtilPathEndsWith(findData.fileName.c_str(), this->setting.tsExt.c_str()) ){
-							findList.emplace_back(std::move(findData), i);
+					//生MMT/TLVの録画(.mmts)も対象にする
+					for( const wstring& recExt : {this->setting.tsExt, wstring(L".mmts")} ){
+						EnumFindFile(fs_path(this->setting.delChkList[i]).append(L'*' + recExt),
+						             [&](UTIL_FIND_DATA& findData) -> bool {
+							if( findData.isDir == false && UtilPathEndsWith(findData.fileName.c_str(), recExt.c_str()) ){
+								findList.emplace_back(std::move(findData), i);
+							}
+							return true;
+						});
+						if( IsMmtsFilePath(this->setting.tsExt) ){
+							break;
 						}
-						return true;
-					});
+					}
 				}
 			}
 			while( needFreeSize > 0 && findList.empty() == false ){
@@ -1267,8 +1274,9 @@ void CReserveManager::CheckAutoDel() const
 					needFreeSize -= jtr->first.fileSize;
 					AddDebugLogFormat(L"★Auto Delete2 : %ls", delPath.c_str());
 					for( const wstring& ext : this->setting.delExtList ){
-						DeleteFile(fs_path(delPath).replace_extension(ext).c_str());
-						AddDebugLogFormat(L"★Auto Delete2 : %ls", fs_path(delPath).replace_extension(ext).c_str());
+						fs_path relPath = fs_path(delPath).replace_extension(IsMmtsFilePath(delPath.native()) ? ToMmtsRelatedExt(ext) : ext);
+						DeleteFile(relPath.c_str());
+						AddDebugLogFormat(L"★Auto Delete2 : %ls", relPath.c_str());
 					}
 				}
 				findList.erase(jtr);

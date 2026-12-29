@@ -49,6 +49,9 @@ bool CEpgDataCap3Util::Initialize(
 		    UtilGetProcAddress(module.get(), "SearchEpgInfoEP", pfnSearchEpgInfoEP3) &&
 		    UtilGetProcAddress(module.get(), "GetTimeDelayEP", pfnGetTimeDelayEP3) ){
 			UtilGetProcAddress(module.get(), "EnumEpgInfoListEP", pfnEnumEpgInfoListEP3);
+			if( UtilGetProcAddress(module.get(), "AddTLVPacketEP", pfnAddTLVPacketEP3) == false ){
+				pfnAddTLVPacketEP3 = nullptr;
+			}
 			UtilGetProcAddress(module.get(), "GetSectionStatusServiceEP", pfnGetSectionStatusServiceEP3);
 			UtilGetProcAddress(module.get(), "SetLogoTypeFlagsEP", pfnSetLogoTypeFlagsEP3);
 			UtilGetProcAddress(module.get(), "EnumLogoListEP", pfnEnumLogoListEP3);
@@ -95,6 +98,17 @@ bool CEpgDataCap3Util::AddTSPacket(
 		}
 	}
 	return pfnAddTSPacketEP3(id, data, size) == NO_ERR;
+}
+
+bool CEpgDataCap3Util::AddTLVPacket(
+	const BYTE* data,
+	DWORD size
+	)
+{
+	if( module == nullptr || pfnAddTLVPacketEP3 == nullptr ){
+		return false;
+	}
+	return pfnAddTLVPacketEP3(id, data, size) == NO_ERR;
 }
 
 bool CEpgDataCap3Util::GetTSID(
