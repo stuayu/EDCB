@@ -211,6 +211,20 @@ int main()
 		FilterTlvPackets(seq.data(), seq.size(), std::vector<unsigned short>{0x200}, out);
 		CHECK(out.size() == seq.size() / 3 * 2);
 	}
+	//TSのようなでたらめなデータをTLVと判定しない
+	{
+		CTlvAlign align;
+		B out, block(48128);
+		unsigned x = 1;
+		for( int i = 0; i < 4000; i++ ){
+			for( BYTE& v : block ){
+				x = x * 1103515245 + 12345;
+				v = (BYTE)(x >> 16);
+			}
+			align.Push(block.data(), block.size(), out);
+		}
+		CHECK(out.empty());
+	}
 	CHECK(ToMmtsFileName(L"a/b.c/番組.ts") == L"a/b.c/番組.mmts");
 	CHECK(ToMmtsFileName(L"a/b.c/x") == L"a/b.c/x.mmts");
 	CHECK(ToMmtsRelatedExt(L".ts.err") == L".mmts.err");

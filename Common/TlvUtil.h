@@ -36,13 +36,18 @@ public:
 				break;
 			}
 			if( this->synced == false ){
-				//同期するときは次のヘッダも確かめる
-				if( this->buff.size() - pos < len + 2 ){
-					break;
+				//TSなどにも先頭らしい並びはまれに現れるので、同期するときは続くヘッダもまとめて確かめる
+				size_t next = pos;
+				int count = 0;
+				for( ; count < SYNC_COUNT && next + 4 <= this->buff.size() && IsHeader(next); count++ ){
+					next += 4 + ((size_t)this->buff[next + 2] << 8 | this->buff[next + 3]);
 				}
-				if( IsHeader(pos + len) == false ){
-					pos++;
-					continue;
+				if( count < SYNC_COUNT ){
+					if( next + 4 <= this->buff.size() ){
+						pos++;
+						continue;
+					}
+					break;
 				}
 				this->synced = true;
 			}
@@ -53,6 +58,8 @@ public:
 	}
 
 private:
+	static const int SYNC_COUNT = 8;
+
 	bool IsHeader(size_t pos) const
 	{
 		if( this->buff[pos] != 0x7F ){
