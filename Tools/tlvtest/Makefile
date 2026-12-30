@@ -9,6 +9,10 @@ BUILD ?= obj
 test: $(BUILD)/tlvtest
 	$(BUILD)/tlvtest
 
+$(BUILD)/tlvdump: $(BUILD)/tlvtest tlvdump.cpp
+	$(CXX) -std=c++17 $(CXXFLAGS) -I$(D) -include $(D)/stdafx.h -c tlvdump.cpp -o $(BUILD)/dump.obj
+	$(CXX) $(CXXFLAGS) $(filter-out $(BUILD)/tlvtest.o,$(wildcard $(BUILD)/*.o)) $(BUILD)/dump.obj -o $@ -pthread
+
 $(BUILD)/tlvtest: $(CPP17) $(CPP20) ../../Common/TlvUtil.h
 	mkdir -p $(BUILD)
 	for f in $(CPP20); do $(CXX) -std=c++20 $(CXXFLAGS) -I$(D)/aribtlv/include -c $$f -o $(BUILD)/$$(basename $$f .cpp).o || exit 1; done

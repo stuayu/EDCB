@@ -89,13 +89,19 @@ struct TLV_MMTP_HEADER {
 	unsigned int sequence;     //packet_sequence_number
 };
 
-//圧縮IPパケット(TLV種別0x03)のうち、IPヘッダを省略した形式のMMTPヘッダを読む
+//圧縮IPパケット(TLV種別0x03)のMMTPヘッダを読む
 inline bool ReadTlvMmtpHeader(const unsigned char* packet, size_t len, TLV_MMTP_HEADER& header)
 {
-	if( len < 4 + 3 + 12 || packet[1] != 0x03 || packet[6] != 0x61 ){
+	if( len < 4 + 3 + 12 || packet[1] != 0x03 ){
 		return false;
 	}
-	const unsigned char* m = packet + 7;
+	//0x61はIPヘッダを省略、0x60はIPv6ヘッダ(ペイロード長を除く38バイト)とUDPポート(4バイト)が付く。
+	//連番は両形式で通しなので、両方を読む必要がある
+	size_t offset = packet[6] == 0x61 ? 7 : packet[6] == 0x60 ? 7 + 42 : 0;
+	if( offset == 0 || len < offset + 12 ){
+		return false;
+	}
+	const unsigned char* m = packet + offset;
 	header.contextID = (unsigned short)((packet[4] << 8 | packet[5]) >> 4);
 	header.packetID = (unsigned short)(m[2] << 8 | m[3]);
 	header.payloadType = m[1] & 0x3F;
@@ -110,7 +116,8 @@ inline bool IsTlvSignallingPacket(const unsigned char* packet, size_t len)
 		return false;
 	}
 	TLV_MMTP_HEADER header;
-	return ReadTlvMmtpHeader(packet, len, header) == false || header.payloadType == 0x02;
+	//IPヘッダ付きの形式はコンテキストの確立に必要なので残す
+	return ReadTlvMmtpHeader(packet, len, header) == false || header.payloadType == 0x02 || packet[6] == 0x60;
 }
 
 //packet_sequence_numberの飛びからドロップを数える

@@ -162,6 +162,19 @@ int main()
 	CTlvDropCounter drop;
 	drop.Add(stream.data(), stream.size());
 	CHECK(drop.GetDrop() == 2);
+	//IPヘッダ付き(0x60)の形式も同じ連番として数える
+	{
+		B full = {0x00, 0x10, 0x60};
+		full.resize(full.size() + 42);
+		B head = {0x00, 0x00, 0x01, 0x00, 0, 0, 0, 0, 0, 0, 0, 101};
+		Append(full, head);
+		B seq = Mmtp(0x100, 100, 0x00, B(4));
+		Append(seq, Tlv(0x03, full));
+		Append(seq, Mmtp(0x100, 102, 0x00, B(4)));
+		CTlvDropCounter d;
+		d.Add(seq.data(), seq.size());
+		CHECK(d.GetDrop() == 0);
+	}
 	int signalling = 0;
 	ForEachTlvPacket(stream.data(), stream.size(), [&](const BYTE* p, size_t n) { signalling += IsTlvSignallingPacket(p, n); });
 	CHECK(signalling == 5);
