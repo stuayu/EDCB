@@ -17,6 +17,11 @@ public:
 	void AddTLVData(const BYTE* data, DWORD size);
 
 	//取得するロゴタイプをフラグで指定する
+	BOOL GetTLVExcludePIDList(
+		WORD serviceID,
+		DWORD* pidListSize,
+		WORD** pidList
+		);
 	void SetLogoTypeFlags(
 		DWORD flags,
 		const WORD** additionalNeededPids
@@ -63,12 +68,17 @@ protected:
 	bool mmtSdtReceived = false;
 	WORD mmtONID = 0;
 	WORD mmtTSID = 0;
+	std::vector<WORD> mmtExcludePIDs;
 	std::vector<MMT_SI_SERVICE> mmtServices;
 
 	void ClearMmt();
 	void OnMmtSdt(unsigned short originalNetworkID, unsigned short tlvStreamID, const std::vector<MMT_SI_SERVICE>& services) override;
 	void OnMmtEit(const MMT_SI_EIT& eit) override;
 	void OnMmtTot(long long unixMsec) override;
+	void OnMmtLogoService(unsigned short originalNetworkID, unsigned short logoID, unsigned short serviceID) override;
+	void OnMmtLogo(unsigned short originalNetworkID, const unsigned char* dataModule, size_t size) override;
+	void AddLogoData(WORD onid, const BYTE* dataModule, size_t dataModuleSize);
+	void AddLogoService(DWORD onid, DWORD logoID, WORD serviceID);
 
 	AribDescriptor::CDescriptor tableBuff;
 

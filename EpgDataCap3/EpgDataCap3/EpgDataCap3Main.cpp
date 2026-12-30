@@ -205,6 +205,16 @@ EPG_SECTION_STATUS CEpgDataCap3Main::GetSectionStatusService(
 	return this->epgDBUtilClass.GetSectionStatusService(originalNetworkID, transportStreamID, serviceID, l_eitFlag);
 }
 
+BOOL CEpgDataCap3Main::GetTLVExcludePIDList(
+	WORD serviceID,
+	DWORD* pidListSize,
+	WORD** pidList
+	)
+{
+	lock_recursive_mutex lock(this->utilLock);
+	return this->decodeUtilClass.GetTLVExcludePIDList(serviceID, pidListSize, pidList);
+}
+
 //取得するロゴタイプをフラグで指定する
 void CEpgDataCap3Main::SetLogoTypeFlags(
 	DWORD flags,

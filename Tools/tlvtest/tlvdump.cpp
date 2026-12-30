@@ -14,6 +14,8 @@ DWORD GetServiceListActualEP(DWORD id, DWORD* serviceListSize, SERVICE_INFO** se
 DWORD GetEpgInfoEP(DWORD id, WORD onid, WORD tsid, WORD sid, BOOL nextFlag, EPG_EVENT_INFO** epgInfo);
 DWORD GetEpgInfoListEP(DWORD id, WORD onid, WORD tsid, WORD sid, DWORD* size, EPG_EVENT_INFO** list);
 DWORD GetServiceListEpgDBEP(DWORD id, DWORD* serviceListSize, SERVICE_INFO** serviceList);
+DWORD SetLogoTypeFlagsEP(DWORD id, DWORD flags, const WORD** additionalNeededPids);
+DWORD EnumLogoListEP(DWORD id, BOOL (CALLBACK *enumLogoListProc)(DWORD, const LOGO_INFO*, void*), void* param);
 }
 
 static std::string U8(const wchar_t* w)
@@ -40,6 +42,9 @@ static void PrintEvent(const char* head, const EPG_EVENT_INFO& e)
 	       e.start_time.wYear, e.start_time.wMonth, e.start_time.wDay, e.start_time.wHour, e.start_time.wMinute, (unsigned)e.durationSec,
 	       e.shortInfo ? U8(e.shortInfo->event_name).c_str() : "(名前なし)",
 	       e.extInfo ? " [詳細]" : "", e.contentInfo ? " [ジャンル]" : "", e.audioInfo ? " [音声]" : "");
+	if( e.componentInfo ){ printf("       video type=0x%02X%02X tag=%u\n", e.componentInfo->stream_content, e.componentInfo->component_type, e.componentInfo->component_tag); }
+	if( e.eventGroupInfo ){ printf("       group %u events\n", e.eventGroupInfo->event_count); }
+	if( e.eventRelayInfo ){ printf("       relay type=%u %u events\n", e.eventRelayInfo->group_type, e.eventRelayInfo->event_count); }
 }
 
 int main(int argc, char** argv)
@@ -51,6 +56,8 @@ int main(int argc, char** argv)
 		}
 		DWORD id;
 		InitializeEP(FALSE, &id);
+		const WORD* logoPids = nullptr;
+		SetLogoTypeFlagsEP(id, 0x3F, &logoPids);
 		CTlvAlign align;
 		CTlvDropCounter drop;
 		std::vector<BYTE> buff(65536), packets, signal;
@@ -88,6 +95,13 @@ int main(int argc, char** argv)
 				if( GetEpgInfoEP(id, onid, tsid, sid, TRUE, &e) == NO_ERR ){ PrintEvent("next", *e); }
 			}
 		}
+		EnumLogoListEP(id, [](DWORD size, const LOGO_INFO* list, void*) -> BOOL {
+			for( DWORD i = 0; list && i < size; i++ ){
+				printf(" logo onid=0x%04X id=%u type=%u bytes=%u services=%u\n", list[i].onid, list[i].id, list[i].type, (unsigned)list[i].dataSize,
+				       (unsigned)list[i].serviceListSize);
+			}
+			return TRUE;
+		}, nullptr);
 		n = 0;
 		if( GetServiceListEpgDBEP(id, &n, &s) == NO_ERR ){
 			for( DWORD i = 0; i < n; i++ ){

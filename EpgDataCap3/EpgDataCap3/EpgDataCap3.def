@@ -17,3 +17,4 @@ EXPORTS
 	SetLogoTypeFlagsEP	@16
 	EnumLogoListEP		@17
 	AddTLVPacketEP		@18
+	GetTLVExcludePIDListEP	@19

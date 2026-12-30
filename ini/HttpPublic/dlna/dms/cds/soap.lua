@@ -5,6 +5,7 @@ PROTOCOL_INFO={
   ['.m2t']  = {'object.item.videoItem', nil},
   ['.m2ts'] = {'object.item.videoItem', nil},
   ['.mts']  = {'object.item.videoItem', nil},
+  ['.mmts'] = {'object.item.videoItem', nil},
   ['.mp3']  = {'object.item.audioItem', 'MP3'},
   ['.m4a']  = {'object.item.audioItem', 'AAC_ISO'},
   ['.jpg']  = {'object.item.imageItem', 'JPEG_LRG'},

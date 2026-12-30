@@ -300,6 +300,9 @@ void CTSOut::AddTLVBuff(const BYTE* data, DWORD dataSize)
 				lock_recursive_mutex lock2(this->epgUtilLock);
 				EPG_EVENT_INFO* epgInfo;
 				return this->epgUtil.GetEpgInfo(onid_, tsid_, sid, false, &epgInfo) ? epgInfo->event_id : -1;
+			}, [this](WORD sid, vector<WORD>& pidList) {
+				lock_recursive_mutex lock2(this->epgUtilLock);
+				this->epgUtil.GetTLVExcludePIDList(sid, pidList);
 			});
 		}
 	}

@@ -45,6 +45,12 @@ public:
 		DWORD size
 		);
 
+	//指定サービス以外だけが使うMMTPのpacket_idを取得する(昇順)
+	bool GetTLVExcludePIDList(
+		WORD serviceID,
+		std::vector<WORD>& pidList
+		);
+
 	//解析データの現在のストリームＩＤを取得する
 	//戻り値：
 	// true（成功）、false（失敗）
@@ -200,6 +206,7 @@ private:
 	typedef DWORD (WINAPI *UnInitializeEP3)(DWORD id);
 	typedef DWORD (WINAPI *AddTSPacketEP3)(DWORD id, BYTE* data, DWORD size);
 	typedef DWORD (WINAPI *AddTLVPacketEP3)(DWORD id, const BYTE* data, DWORD size);
+	typedef DWORD (WINAPI *GetTLVExcludePIDListEP3)(DWORD id, WORD serviceID, DWORD* pidListSize, WORD** pidList);
 	typedef DWORD (WINAPI *GetTSIDEP3)(DWORD id, WORD* originalNetworkID, WORD* transportStreamID);
 	typedef DWORD (WINAPI *GetServiceListActualEP3)(DWORD id, DWORD* serviceListSize, SERVICE_INFO** serviceList);
 	typedef DWORD (WINAPI *GetServiceListEpgDBEP3)(DWORD id, DWORD* serviceListSize, SERVICE_INFO** serviceList);
@@ -221,6 +228,7 @@ private:
 	UnInitializeEP3			pfnUnInitializeEP3;
 	AddTSPacketEP3			pfnAddTSPacketEP3;
 	AddTLVPacketEP3 pfnAddTLVPacketEP3 = nullptr;
+	GetTLVExcludePIDListEP3 pfnGetTLVExcludePIDListEP3 = nullptr;
 	GetTSIDEP3				pfnGetTSIDEP3;
 	GetEpgInfoListEP3		pfnGetEpgInfoListEP3;
 	EnumEpgInfoListEP3		pfnEnumEpgInfoListEP3;

@@ -52,6 +52,9 @@ bool CEpgDataCap3Util::Initialize(
 			if( UtilGetProcAddress(module.get(), "AddTLVPacketEP", pfnAddTLVPacketEP3) == false ){
 				pfnAddTLVPacketEP3 = nullptr;
 			}
+			if( UtilGetProcAddress(module.get(), "GetTLVExcludePIDListEP", pfnGetTLVExcludePIDListEP3) == false ){
+				pfnGetTLVExcludePIDListEP3 = nullptr;
+			}
 			UtilGetProcAddress(module.get(), "GetSectionStatusServiceEP", pfnGetSectionStatusServiceEP3);
 			UtilGetProcAddress(module.get(), "SetLogoTypeFlagsEP", pfnSetLogoTypeFlagsEP3);
 			UtilGetProcAddress(module.get(), "EnumLogoListEP", pfnEnumLogoListEP3);
@@ -109,6 +112,22 @@ bool CEpgDataCap3Util::AddTLVPacket(
 		return false;
 	}
 	return pfnAddTLVPacketEP3(id, data, size) == NO_ERR;
+}
+
+bool CEpgDataCap3Util::GetTLVExcludePIDList(
+	WORD serviceID,
+	std::vector<WORD>& pidList
+	)
+{
+	pidList.clear();
+	DWORD size = 0;
+	WORD* list = nullptr;
+	if( module == nullptr || pfnGetTLVExcludePIDListEP3 == nullptr ||
+	    pfnGetTLVExcludePIDListEP3(id, serviceID, &size, &list) != NO_ERR ){
+		return false;
+	}
+	pidList.assign(list, list + size);
+	return true;
 }
 
 bool CEpgDataCap3Util::GetTSID(

@@ -983,7 +983,17 @@ void CEpgDBUtil::AddMmtEIT(const MMT_SI_EIT& eit, LONGLONG streamTime)
 				item.user_nibble_2 = g[3];
 				info->contentInfo.nibbleList.push_back(item);
 			}
-			info->hasComponentInfo = false;
+			info->hasComponentInfo = src.videos.empty() == false;
+			if( info->hasComponentInfo ){
+				const MMT_SI_VIDEO& v = src.videos.front();
+				//STD-B10のcomponent_typeの上位4ビットに読み替える(stream_contentは0x09=HEVC)
+				BYTE resolution = v.resolution == 7 ? 0x80 : v.resolution == 6 ? 0x90 : v.resolution == 5 ? (v.progressive ? 0xE0 : 0xB0) :
+				                  v.resolution == 4 ? 0xC0 : v.resolution == 3 ? (v.progressive ? 0xA0 : 0x00) : 0xF0;
+				info->componentInfo.stream_content = 0x09;
+				info->componentInfo.component_type = resolution | v.aspect;
+				info->componentInfo.component_tag = v.componentTag;
+				info->componentInfo.text_char = utf8(v.text);
+			}
 			info->hasAudioInfo = src.audios.empty() == false;
 			info->audioInfo.componentList.clear();
 			for( const MMT_SI_AUDIO& a : src.audios ){
@@ -1002,6 +1012,24 @@ void CEpgDBUtil::AddMmtEIT(const MMT_SI_EIT& eit, LONGLONG streamTime)
 			}
 			info->eventGroupInfoGroupType = 0;
 			info->eventRelayInfoGroupType = 0;
+			for( const MMT_SI_EVENT_GROUP& g : src.groups ){
+				vector<EPG_EVENT_DATA> list;
+				for( const auto& v : g.events ){
+					EPG_EVENT_DATA item;
+					item.original_network_id = v[0] ? v[0] : eit.originalNetworkID;
+					item.transport_stream_id = v[1] ? v[1] : eit.tlvStreamID;
+					item.service_id = v[2];
+					item.event_id = v[3];
+					list.push_back(item);
+				}
+				if( g.groupType == 1 ){
+					info->eventGroupInfoGroupType = 1;
+					info->eventGroupInfo.eventDataList.swap(list);
+				}else if( g.groupType == 2 || g.groupType == 4 ){
+					info->eventRelayInfoGroupType = g.groupType;
+					info->eventRelayInfo.eventDataList.swap(list);
+				}
+			}
 		});
 }
 

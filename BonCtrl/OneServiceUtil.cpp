@@ -218,12 +218,26 @@ void COneServiceUtil::CheckPittariEvent(const std::function<int(WORD, WORD, WORD
 void COneServiceUtil::AddTLVBuff(
 	const BYTE* data,
 	DWORD size,
-	const std::function<int(WORD, WORD, WORD)>& funcGetPresent
+	const std::function<int(WORD, WORD, WORD)>& funcGetPresent,
+	const std::function<void(WORD, vector<WORD>&)>& funcGetExclude
 	)
 {
-	//UDP/TCP送信はTSを前提とするので対象外
-	if( this->sendUdpTcp == false ){
-		if( this->recordRaw ){
+	//サービスを指定しているときは、ほかのサービスの映像や音声などを除く
+	if( this->SID != 0xFFFF ){
+		funcGetExclude(this->SID, this->tlvExcludePIDs);
+		if( this->tlvExcludePIDs.empty() == false ){
+			this->tlvFiltered.clear();
+			FilterTlvPackets(data, size, this->tlvExcludePIDs, this->tlvFiltered);
+			data = this->tlvFiltered.data();
+			size = (DWORD)this->tlvFiltered.size();
+		}
+	}
+	if( size != 0 ){
+		if( this->sendUdpTcp ){
+			//TLVのまま送る
+			this->sendUdp.AddSendData(const_cast<BYTE*>(data), size);
+			this->sendTcp.AddSendData(const_cast<BYTE*>(data), size);
+		}else if( this->recordRaw ){
 			this->writeFile.AddTSBuff(const_cast<BYTE*>(data), size);
 		}
 		this->dropCount.AddTLVData(data, size);

@@ -8,6 +8,8 @@
 #include <vector>
 
 extern "C" {
+DWORD SetLogoTypeFlagsEP(DWORD id, DWORD flags, const WORD** additionalNeededPids);
+DWORD EnumLogoListEP(DWORD id, BOOL (CALLBACK *enumLogoListProc)(DWORD, const LOGO_INFO*, void*), void* param);
 DWORD InitializeEP(BOOL asyncFlag, DWORD* id);
 DWORD UnInitializeEP(DWORD id);
 DWORD AddTLVPacketEP(DWORD id, const BYTE* data, DWORD size);
@@ -81,9 +83,27 @@ static B Sdt()
 	b.push_back(0xFF);
 	U16(b, 0x0065); //service_id
 	b.push_back(0xFF);
+	U16(d, 0x8025); //ロゴ伝送(type 1, logo_id 0x97)
+	Append(d, {7, 0x01, 0xFE, 0x97, 0xF0, 0x02, 0x00, 0x97});
 	U16(b, 0x8000 | (unsigned)d.size());
 	Append(b, d);
 	return Section(0x9F, b);
+}
+
+//MH-CDTのロゴ(logo_type 5, logo_id 0x97)
+static B Cdt()
+{
+	B png = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 'I', 'H', 'D', 'R', 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0, 0, 0, 0};
+	B b;
+	U16(b, 0x0097); //download_data_id
+	Append(b, {0xC1, 0, 0});
+	U16(b, 0x000B);
+	b.push_back(0x01); //data_type
+	U16(b, 0xF000);
+	Append(b, {0x05, 0xFE, 0x97, 0xF0, 0x01});
+	U16(b, (unsigned)png.size());
+	Append(b, png);
+	return Section(0xA2, b);
 }
 
 //2026-12-30のMJDは61404
@@ -110,6 +130,10 @@ static B Event(WORD eventID, BYTE hourBcd, const std::string& name, const std::s
 	Append(d, sd);
 	U16(d, 0x8012);
 	Append(d, {2, 0x01, 0xFF}); //ジャンル
+	U16(d, 0x8010); //映像(2160p 16:9)
+	Append(d, {8, 0x63, 0x80 | 0x08, 0x00, 0x00, 0x10, 'j', 'p', 'n'});
+	U16(d, 0x800C); //共有
+	Append(d, {5, 0x11, 0x00, 0x66, 0x00, (BYTE)eventID});
 	B e;
 	U16(e, eventID);
 	U16(e, 61404);
@@ -178,6 +202,15 @@ int main()
 	int signalling = 0;
 	ForEachTlvPacket(stream.data(), stream.size(), [&](const BYTE* p, size_t n) { signalling += IsTlvSignallingPacket(p, n); });
 	CHECK(signalling == 5);
+	//ほかのサービスの映像だけを除く
+	{
+		B seq = Mmtp(0x100, 1, 0x00, B(4));
+		Append(seq, Mmtp(0x200, 1, 0x00, B(4)));
+		Append(seq, Mmtp(0x200, 2, 0x02, B(4)));
+		B out;
+		FilterTlvPackets(seq.data(), seq.size(), std::vector<unsigned short>{0x200}, out);
+		CHECK(out.size() == seq.size() / 3 * 2);
+	}
 	CHECK(ToMmtsFileName(L"a/b.c/番組.ts") == L"a/b.c/番組.mmts");
 	CHECK(ToMmtsFileName(L"a/b.c/x") == L"a/b.c/x.mmts");
 	CHECK(ToMmtsRelatedExt(L".ts.err") == L".mmts.err");
@@ -185,6 +218,8 @@ int main()
 
 	DWORD id;
 	CHECK(InitializeEP(FALSE, &id) == NO_ERR);
+	const WORD* logoPids = nullptr;
+	SetLogoTypeFlagsEP(id, 0x3F, &logoPids);
 	CHECK(AddTLVPacketEP(id, stream.data(), (DWORD)stream.size()) == NO_ERR);
 	WORD onid = 0;
 	WORD tsid = 0;
@@ -208,6 +243,8 @@ int main()
 		CHECK(info->durationSec == 3600);
 		CHECK(info->shortInfo && std::wstring(info->shortInfo->event_name) == L"現在の番組");
 		CHECK(info->contentInfo && info->contentInfo->listSize == 1);
+		CHECK(info->componentInfo && info->componentInfo->stream_content == 9 && info->componentInfo->component_type == 0x93);
+		CHECK(info->eventGroupInfo && info->eventGroupInfo->event_count == 1 && info->eventGroupInfo->eventDataList[0].service_id == 0x66);
 	}
 	info = nullptr;
 	CHECK(GetEpgInfoEP(id, onid, tsid, 0x65, TRUE, &info) == NO_ERR);
@@ -220,6 +257,22 @@ int main()
 		found = found || (list[i].event_id == 200 && list[i].start_time.wHour == 20);
 	}
 	CHECK(found);
+
+	//ロゴはSDTで参照しているサービスと結びつく
+	B logo = Message(0x8006, 1, Cdt());
+	Append(logo, Message(0x8004, 2, Sdt()));
+	Append(logo, Tlv(0xFF, B(10, 0xFF)));
+	CHECK(AddTLVPacketEP(id, logo.data(), (DWORD)logo.size()) == NO_ERR);
+	int logoServices = 0;
+	EnumLogoListEP(id, [](DWORD size, const LOGO_INFO* list, void* param) -> BOOL {
+		for( DWORD i = 0; list && i < size; i++ ){
+			if( list[i].onid == 0x000B && list[i].id == 0x97 && list[i].type == 5 && list[i].serviceListSize == 1 ){
+				*static_cast<int*>(param) += list[i].serviceList[0] == 0x65;
+			}
+		}
+		return TRUE;
+	}, &logoServices);
+	CHECK(logoServices == 1);
 
 	//番組が切り替わると次の番組が現在の番組になる
 	B next = Message(0x8005, 2, Tot(0x13));

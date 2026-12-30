@@ -2,6 +2,7 @@
 
 // MMT/TLV(ARIB STD-B32, STD-B60)をTSに変換せず扱うための小さな部品。Document/MmtTlv.txt
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
@@ -118,6 +119,19 @@ inline bool IsTlvSignallingPacket(const unsigned char* packet, size_t len)
 	TLV_MMTP_HEADER header;
 	//IPヘッダ付きの形式はコンテキストの確立に必要なので残す
 	return ReadTlvMmtpHeader(packet, len, header) == false || header.payloadType == 0x02 || packet[6] == 0x60;
+}
+
+//excludePIDs(昇順)の映像・音声などのMMTPパケットを除いてoutに追加する
+inline void FilterTlvPackets(const unsigned char* data, size_t size, const std::vector<unsigned short>& excludePIDs,
+                             std::vector<unsigned char>& out)
+{
+	ForEachTlvPacket(data, size, [&](const unsigned char* packet, size_t len) {
+		TLV_MMTP_HEADER h;
+		if( ReadTlvMmtpHeader(packet, len, h) == false || h.payloadType != 0x00 || packet[6] == 0x60 ||
+		    std::binary_search(excludePIDs.begin(), excludePIDs.end(), h.packetID) == false ){
+			out.insert(out.end(), packet, packet + len);
+		}
+	});
 }
 
 //packet_sequence_numberの飛びからドロップを数える

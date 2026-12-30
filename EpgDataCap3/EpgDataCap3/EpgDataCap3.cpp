@@ -514,3 +514,29 @@ void AddDebugLogNoNewline(const wchar_t* s)
 	OutputDebugString(s);
 #endif
 }
+
+//指定サービス以外だけが使うMMTPのpacket_idを取得する
+//戻り値：
+// エラーコード
+//引数：
+// id						[IN]識別ID
+// serviceID				[IN]残すサービス
+// pidListSize				[OUT]pidListの個数
+// pidList					[OUT]packet_idのリスト（DLL内で自動的にdeleteする。次に取得を行うまで有効）
+DLL_EXPORT
+DWORD WINAPI GetTLVExcludePIDListEP(
+	DWORD id,
+	WORD serviceID,
+	DWORD* pidListSize,
+	WORD** pidList
+	)
+{
+	std::shared_ptr<CEpgDataCap3Main> ptr = g_instMng.find(id);
+	if (ptr == nullptr) {
+		return ERR_NOT_INIT;
+	}
+	if (pidListSize == nullptr || pidList == nullptr) {
+		return ERR_INVALID_ARG;
+	}
+	return ptr->GetTLVExcludePIDList(serviceID, pidListSize, pidList) ? NO_ERR : ERR_FALSE;
+}

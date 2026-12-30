@@ -74,7 +74,9 @@ public:
 	void SetRawStream(bool raw) { this->rawStream = raw; }
 
 	//MMT/TLVのデータを扱う。ファイル保存では全体をそのまま書き出す
-	void AddTLVBuff(const BYTE* data, DWORD size, const std::function<int(WORD, WORD, WORD)>& funcGetPresent);
+	void AddTLVBuff(const BYTE* data, DWORD size, const std::function<int(WORD, WORD, WORD)>& funcGetPresent,
+		const std::function<void(WORD, vector<WORD>&)>& funcGetExclude
+		);
 
 	//ファイル保存を開始する
 	//戻り値：
@@ -177,6 +179,8 @@ public:
 protected:
 	bool sendUdpTcp;
 	WORD SID;
+	vector<WORD> tlvExcludePIDs;
+	vector<BYTE> tlvFiltered;
 
 	int enableScramble;
 

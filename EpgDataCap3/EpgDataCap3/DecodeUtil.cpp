@@ -871,14 +871,21 @@ void CDecodeUtil::CheckCDT(const Desc::CDescriptor& cdt)
 		//ロゴデータ
 		DWORD dataModuleSize;
 		const BYTE* dataModule = cdt.GetBinary(Desc::data_module_byte, &dataModuleSize);
-		if( dataModule && dataModuleSize >= 7 ){
-			BYTE type = dataModule[0];
-			WORD id = (dataModule[1] << 8 | dataModule[2]) & 0x1FF;
-			//ここでバージョンも取得できるが省略
-			size_t logoSize = dataModule[5] << 8 | dataModule[6];
-			if( dataModuleSize >= 7 + logoSize ){
-				UpdateLogoData((WORD)cdt.GetNumber(Desc::original_network_id), id, type, dataModule + 7, logoSize);
-			}
+		if( dataModule ){
+			AddLogoData((WORD)cdt.GetNumber(Desc::original_network_id), dataModule, dataModuleSize);
+		}
+	}
+}
+
+void CDecodeUtil::AddLogoData(WORD onid, const BYTE* dataModule, size_t dataModuleSize)
+{
+	if( dataModuleSize >= 7 ){
+		BYTE type = dataModule[0];
+		WORD id = (dataModule[1] << 8 | dataModule[2]) & 0x1FF;
+		//ここでバージョンも取得できるが省略
+		size_t logoSize = dataModule[5] << 8 | dataModule[6];
+		if( dataModuleSize >= 7 + logoSize ){
+			UpdateLogoData(onid, id, type, dataModule + 7, logoSize);
 		}
 	}
 }
@@ -939,17 +946,43 @@ void CDecodeUtil::UpdateLogoServiceList(const Desc::CDescriptor& sdt)
 					if( type != 1 && type != 2 ){
 						continue;
 					}
-					LONGLONG key = onid << 16 | sdt.GetNumber(Desc::logo_id, lp2);
-					vector<LOGO_DATA>::iterator itr = lower_bound_first(this->logoMap.begin(), this->logoMap.end(), key << 16);
-					for( ; itr != this->logoMap.end() && (itr->first >> 16) == key; itr++ ){
-						if( std::find(itr->serviceList.begin(), itr->serviceList.end(), sid) == itr->serviceList.end() ){
-							itr->serviceList.push_back(sid);
-						}
-					}
+					AddLogoService(onid, sdt.GetNumber(Desc::logo_id, lp2), sid);
 				}while( sdt.NextLoopIndex(lp2) );
 			}
 		}while( sdt.NextLoopIndex(lp) );
 	}
+}
+
+void CDecodeUtil::AddLogoService(DWORD onid, DWORD logoID, WORD serviceID)
+{
+	LONGLONG key = (LONGLONG)onid << 16 | logoID;
+	vector<LOGO_DATA>::iterator itr = lower_bound_first(this->logoMap.begin(), this->logoMap.end(), key << 16);
+	for( ; itr != this->logoMap.end() && (itr->first >> 16) == key; itr++ ){
+		if( std::find(itr->serviceList.begin(), itr->serviceList.end(), serviceID) == itr->serviceList.end() ){
+			itr->serviceList.push_back(serviceID);
+		}
+	}
+}
+
+void CDecodeUtil::OnMmtLogoService(unsigned short originalNetworkID, unsigned short logoID, unsigned short serviceID)
+{
+	AddLogoService(originalNetworkID, logoID, serviceID);
+}
+
+void CDecodeUtil::OnMmtLogo(unsigned short originalNetworkID, const unsigned char* dataModule, size_t size)
+{
+	AddLogoData(originalNetworkID, dataModule, size);
+}
+
+BOOL CDecodeUtil::GetTLVExcludePIDList(WORD serviceID, DWORD* pidListSize, WORD** pidList)
+{
+	this->mmtExcludePIDs.clear();
+	if( this->mmtSi ){
+		this->mmtExcludePIDs = this->mmtSi->GetExcludePIDs(serviceID);
+	}
+	*pidListSize = (DWORD)this->mmtExcludePIDs.size();
+	*pidList = this->mmtExcludePIDs.data();
+	return this->mmtSi != nullptr;
 }
 
 void CDecodeUtil::AppendPngPalette(vector<BYTE>& dest)

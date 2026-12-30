@@ -137,6 +137,12 @@ public:
 		);
 
 	//取得するロゴタイプをフラグで指定する
+	BOOL GetTLVExcludePIDList(
+		WORD serviceID,
+		DWORD* pidListSize,
+		WORD** pidList
+		);
+
 	void SetLogoTypeFlags(
 		DWORD flags,
 		const WORD** additionalNeededPids
