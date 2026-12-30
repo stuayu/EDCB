@@ -1,4 +1,4 @@
-生MMT/TLV(高度BS・高度広帯域CSの4K/8K)の録画について
+﻿生MMT/TLV(高度BS・高度広帯域CSの4K/8K)の録画について
 
 ■概要
  BonDriverがMMT/TLVを返す場合、TSに変換せずにそのまま扱います。
@@ -8,16 +8,19 @@
 
 ■できること
  ・チャンネルスキャン(MH-SDT)
- ・番組情報の取得と保存(MH-EIT、MH-TOT)
+ ・番組情報の取得と保存(MH-EIT、MH-TOT)。映像・音声の情報、イベント共有、イベントリレーを含む
  ・予約録画、ぴったり録画(MH-EIT[p/f])
+ ・サービスを指定した録画では、ほかのサービスの映像・音声などを除いて保存する(MPT)
  ・ドロップ数の計数(MMTPのpacket_sequence_number)
+ ・ロゴの取得(MH-SDTのロゴ伝送記述子、MH-CDT)
+ ・UDP/TCPへの送信(TLVのまま送るので、受信側がTLVに対応している必要がある)
  ・ディスク空き確保の自動削除と、録画済み一覧からの削除(.mmts.errなどの付随ファイルを含む)
+ ・DLNAの一覧への表示
 
 ■制限
- ・TLVストリーム全体を保存します(サービスの絞り込みはしません)
  ・出力プラグインは常に Write_Default になります(Write_OneServiceなどはTSを前提とするため)
- ・UDP/TCP送信(視聴)、ロゴ取得、映像の情報、イベント共有・イベントリレーには対応していません
- ・EpgTimerやWebUIでの .mmts の再生には対応していません
+ ・EpgTimerやWebUIでの変換を伴う再生には対応していません
+ ・TVTestはTLVを再生できません
  ・MH-EITのtable_idは 0x8C-0x93を基本情報、0x94-0x9Bを拡張情報として扱います
  ・Write_Default以外のツール(tspgtxtなど)は .mmts を読めません
 
@@ -26,3 +29,4 @@
  EpgDataCap3/.../MmtSi.cpp         MMT-SIの解析(同梱のlibaribtlv、C++20)
  EpgDataCap3 の AddTLVPacketEP     番組情報の入力口
  Tools/tlvtest                     合成データによる試験(Linux。make -C Tools/tlvtest)
+                                   tlvdump は採取したTLVの番組情報とロゴを表示する
