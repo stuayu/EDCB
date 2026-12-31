@@ -36,8 +36,10 @@ void CTSOut::SetChChangeEvent(WORD presumedONID, bool resetEpgUtil)
 	lock_recursive_mutex lock(this->objLock);
 
 	this->tlvStream = false;
+	this->tsStreamKnown = false;
 	for( const auto& item : this->serviceUtilMap ){
 		item.second->SetRawStream(false);
+		item.second->SetTSStreamKnown(false);
 	}
 
 	this->chChangeState = CH_ST_WAIT_PAT;
@@ -120,6 +122,12 @@ void CTSOut::AddTSBuff(BYTE* data, DWORD dataSize)
 	if( this->chChangeState == CH_ST_WAIT_PAT && tick - this->chChangeTime < 1000 ){
 		//1秒間はチャンネル切り替え前のパケット来る可能性を考慮して無視する
 		return;
+	}
+	if( this->tlvStream == false ){
+		this->tsStreamKnown = true;
+		for( const auto& item : this->serviceUtilMap ){
+			item.second->SetTSStreamKnown(true);
+		}
 	}
 	this->decodeBuff.clear();
 
@@ -855,6 +863,7 @@ bool CTSOut::StartSave(
 	}
 
 	itr->second->SetRawStream(this->tlvStream);
+	itr->second->SetTSStreamKnown(this->tsStreamKnown && !this->tlvStream);
 	return itr->second->StartSave(recParam, saveFolderSub, maxBuffCount);
 }
 

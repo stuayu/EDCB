@@ -400,7 +400,7 @@ vector<CTunerBankCtrl::CHECK_RESULT> CTunerBankCtrl::Check(vector<DWORD>* starte
 						for( int i = 0; i < 2; i++ ){
 							if( r.ctrlID[i] != 0 ){
 								//ぴったり録画は取得成功が遅れる
-								//たとえサブ録画が発生してもこのコマンドで得られるパスは変化しない
+								//形式の判定後にパスが変わる場合がある
 								ctrlCmd.SendViewGetRecFilePath(r.ctrlID[i], &r.recFilePath[i]);
 							}
 						}
@@ -470,8 +470,12 @@ vector<CTunerBankCtrl::CHECK_RESULT> CTunerBankCtrl::Check(vector<DWORD>* starte
 				}else{
 					//録画ファイルパス取得
 					for( int i = 0; i < 2; i++ ){
-						if( r.recMode != RECMODE_VIEW && r.ctrlID[i] != 0 && r.recFilePath[i].empty() ){
-							ctrlCmd.SendViewGetRecFilePath(r.ctrlID[i], &r.recFilePath[i]);
+						if( r.recMode != RECMODE_VIEW && r.ctrlID[i] != 0 &&
+						    (r.recFilePath[i].empty() || UtilPathEndsWith(r.recFilePath[i].c_str(), L".ts")) ){
+							wstring path;
+							if( ctrlCmd.SendViewGetRecFilePath(r.ctrlID[i], &path) == CMD_SUCCESS && path.empty() == false ){
+								r.recFilePath[i] = path;
+							}
 						}
 					}
 					//番組情報確認

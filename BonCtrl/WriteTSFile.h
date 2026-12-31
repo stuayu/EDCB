@@ -59,6 +59,8 @@ public:
 	//戻り値：
 	// ファイルパス
 	wstring GetSaveFilePath();
+	//開始できた各出力先の実際のパスを取得する
+	vector<wstring> GetSaveFilePaths();
 
 	//録画中のファイルの出力サイズを取得する
 	//戻り値：
@@ -83,6 +85,7 @@ protected:
 		wstring writePlugIn;
 		wstring recFolder;
 		wstring recFileName;
+		wstring saveFilePath;
 	};
 	vector<std::unique_ptr<SAVE_INFO>> fileList;
 

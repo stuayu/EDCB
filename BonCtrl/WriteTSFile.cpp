@@ -201,12 +201,15 @@ void CWriteTSFile::OutThread(CWriteTSFile* sys)
 			if( startRes == false ){
 				sys->fileList[i].reset();
 			}else{
-				if( i == 0 ){
+				{
 					DWORD saveFilePathSize = 0;
 					if( sys->fileList[i]->writeUtil.GetSavePath(nullptr, &saveFilePathSize) && saveFilePathSize > 0 ){
 						vector<WCHAR> saveFilePath(saveFilePathSize);
 						if( sys->fileList[i]->writeUtil.GetSavePath(saveFilePath.data(), &saveFilePathSize) ){
-							sys->mainSaveFilePath = saveFilePath.data();
+							sys->fileList[i]->saveFilePath = saveFilePath.data();
+							if( i == 0 ){
+								sys->mainSaveFilePath = saveFilePath.data();
+							}
 						}
 					}
 				}
@@ -335,6 +338,15 @@ void CWriteTSFile::OutThread(CWriteTSFile* sys)
 wstring CWriteTSFile::GetSaveFilePath()
 {
 	return this->mainSaveFilePath;
+}
+
+vector<wstring> CWriteTSFile::GetSaveFilePaths()
+{
+	vector<wstring> paths;
+	for( const auto& item : this->fileList ){
+		paths.push_back(item ? item->saveFilePath : wstring());
+	}
+	return paths;
 }
 
 //録画中のファイルの出力サイズを取得する

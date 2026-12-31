@@ -160,7 +160,9 @@ void COneServiceUtil::AddTSBuff(
 			this->sendTcp.AddSendData(this->buff.data(), (DWORD)this->buff.size());
 		}else{
 			if( this->recordRaw == false ){
-				this->writeFile.AddTSBuff(this->buff.data(), (DWORD)this->buff.size());
+				if( this->writeFile.AddTSBuff(this->buff.data(), (DWORD)this->buff.size()) ){
+					this->recordHasTS = true;
+				}
 			}
 		}
 		this->dropCount.AddData(this->buff.data(), (DWORD)this->buff.size());
@@ -184,6 +186,64 @@ void COneServiceUtil::AddTSBuff(
 		}
 	}
 	CheckPittariEvent(funcGetPresent);
+}
+
+void COneServiceUtil::SetRawStream(bool raw)
+{
+	this->rawStream = raw;
+	if( raw == false || this->recordRaw || this->recordTSKnown || this->recordHasTS || this->writeFile.IsRec() == false ){
+		return;
+	}
+	//未出力のTSファイルを閉じ、実際に作られた名前でMMT/TLVを開始する
+	vector<wstring> paths = this->writeFile.GetSaveFilePaths();
+	this->recordSwitchPath = this->writeFile.GetSaveFilePath();
+	bool subRec = false;
+	this->writeFile.EndSave(&subRec);
+	this->recordSwitchSubRec = subRec;
+	this->recordRaw = true;
+	this->recordSwitchFailed = true;
+	SET_CTRL_REC_PARAM param = this->recordParam;
+	param.saveFolder.clear();
+	vector<wstring> switchPaths;
+	for( const wstring& path : paths ){
+		//パスを返さない出力先は切り替え対象にできない
+		if( path.empty() ){
+			continue;
+		}
+		if( UtilComparePath(path.c_str(), ToMmtsFileName(path).c_str()) == 0 ){
+			AddDebugLog(L"COneServiceUtil::SetRawStream Err same path");
+			return;
+		}
+		//プラグインが独自に出力したファイルは消さない
+		FILE* fp = UtilOpenFile(path, UTIL_SHARED_READ);
+		if( fp == nullptr ){
+			AddDebugLog(L"COneServiceUtil::SetRawStream Err open TS");
+			return;
+		}
+		bool empty = my_fseek(fp, 0, SEEK_END) == 0 && my_ftell(fp) == 0;
+		fclose(fp);
+		if( empty == false ){
+			AddDebugLog(L"COneServiceUtil::SetRawStream Err nonempty TS");
+			return;
+		}
+		REC_FILE_SET_INFO item;
+		item.recFolder = fs_path(path).parent_path().native();
+		item.recFileName = fs_path(path).filename().native();
+		param.saveFolder.push_back(item);
+		switchPaths.push_back(path);
+	}
+	if( param.saveFolder.empty() || !StartWrite(param, this->recordSaveFolderSub, this->recordMaxBuffCount) ){
+		AddDebugLog(L"COneServiceUtil::SetRawStream Err start MMT/TLV");
+		return;
+	}
+	this->recordSwitchFailed = false;
+	//開始できた出力先に対応する空のTSだけを削除する
+	vector<wstring> rawPaths = this->writeFile.GetSaveFilePaths();
+	for( size_t i = 0; i < switchPaths.size() && i < rawPaths.size(); i++ ){
+		if( rawPaths[i].empty() == false && DeleteFile(switchPaths[i].c_str()) == FALSE ){
+			AddDebugLog(L"COneServiceUtil::SetRawStream Err delete TS");
+		}
+	}
 }
 
 void COneServiceUtil::CheckPittariEvent(const std::function<int(WORD, WORD, WORD)>& funcGetPresent)
@@ -269,7 +329,10 @@ bool COneServiceUtil::StartSave(
 	int maxBuffCount
 )
 {
-	if( this->writeFile.IsRec() == false && this->pittariState == PITTARI_NONE ){
+	if( IsRec() == false ){
+		this->recordSwitchFailed = false;
+		this->recordSwitchSubRec = false;
+		this->recordSwitchPath.clear();
 		if( recParam.pittariFlag == 0 ){
 			AddDebugLog(L"*:StartSave");
 			return StartWrite(recParam, saveFolderSub, maxBuffCount);
@@ -296,6 +359,11 @@ bool COneServiceUtil::StartWrite(
 )
 {
 	this->recordRaw = this->rawStream;
+	this->recordTSKnown = this->tsStreamKnown && !this->rawStream;
+	this->recordHasTS = false;
+	this->recordParam = recParam;
+	this->recordSaveFolderSub = saveFolderSub;
+	this->recordMaxBuffCount = maxBuffCount;
 	wstring fileName = recParam.fileName;
 	vector<REC_FILE_SET_INFO> saveFolder = recParam.saveFolder;
 	if( this->recordRaw ){
@@ -315,7 +383,7 @@ bool COneServiceUtil::StartWrite(
 
 void COneServiceUtil::StratPittariRec()
 {
-	if( this->writeFile.IsRec() == false && this->pittariState == PITTARI_START ){
+	if( this->writeFile.IsRec() == false && this->recordSwitchFailed == false && this->pittariState == PITTARI_START ){
 		AddDebugLog(L"*:StratPittariRec");
 		if( StartWrite(this->pittariRecParam, this->pittariSaveFolderSub, this->pittariMaxBuffCount) == false ){
 			this->pittariState = PITTARI_END;
@@ -332,6 +400,7 @@ void COneServiceUtil::StopPittariRec()
 	//ここでファイルパスを取得しておく
 	this->pittariRecParam.fileName = this->writeFile.GetSaveFilePath();
 	this->writeFile.EndSave(&this->pittariSubRec);
+	this->pittariSubRec = this->pittariSubRec || this->recordSwitchSubRec;
 }
 
 //ファイル保存を終了する
@@ -344,6 +413,11 @@ bool COneServiceUtil::EndSave(bool* subRecFlag)
 	bool ret = false;
 	if( this->writeFile.IsRec() ){
 		ret = this->writeFile.EndSave(subRecFlag);
+		if( subRecFlag ){
+			*subRecFlag = *subRecFlag || this->recordSwitchSubRec;
+		}
+	}else if( this->recordSwitchFailed ){
+		ret = false;
 	}else if( this->pittariState != PITTARI_NONE ){
 		//ぴったりモードでは内部的な開始終了とは一致しない
 		if( subRecFlag ){
@@ -352,6 +426,8 @@ bool COneServiceUtil::EndSave(bool* subRecFlag)
 		ret = true;
 	}
 	this->pittariState = PITTARI_NONE;
+	this->recordSwitchFailed = false;
+	this->recordSwitchSubRec = false;
 	AddDebugLog(L"*:EndSave");
 	return ret;
 }
@@ -361,7 +437,7 @@ bool COneServiceUtil::EndSave(bool* subRecFlag)
 // true（録画中）、false（していない）
 bool COneServiceUtil::IsRec()
 {
-	return this->writeFile.IsRec() || this->pittariState != PITTARI_NONE;
+	return this->writeFile.IsRec() || this->recordSwitchFailed || this->pittariState != PITTARI_NONE;
 }
 
 //字幕とデータ放送含めるかどうか
@@ -403,6 +479,8 @@ wstring COneServiceUtil::GetSaveFilePath()
 {
 	if( this->writeFile.IsRec() ){
 		return this->writeFile.GetSaveFilePath();
+	}else if( this->recordSwitchFailed ){
+		return this->recordSwitchPath;
 	}else if( this->pittariState == PITTARI_END ){
 		return this->pittariRecParam.fileName;
 	}
@@ -449,7 +527,7 @@ void COneServiceUtil::GetRecWriteSize(
 		if( writeSize ){
 			*writeSize = this->writeFile.GetRecWriteSize();
 		}
-	}else if( this->pittariState != PITTARI_NONE ){
+	}else if( this->recordSwitchFailed || this->pittariState != PITTARI_NONE ){
 		if( writeSize ){
 			*writeSize = 0;
 		}

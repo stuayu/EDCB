@@ -71,7 +71,11 @@ public:
 		);
 
 	//現在のストリームにMMT/TLVかどうかを設定する。次に保存を開始するファイルの形式が決まる
-	void SetRawStream(bool raw) { this->rawStream = raw; }
+	void SetRawStream(bool raw);
+	void SetTSStreamKnown(bool known) {
+		this->tsStreamKnown = known;
+		if( known && this->writeFile.IsRec() && !this->recordRaw ) this->recordTSKnown = true;
+	}
 
 	//MMT/TLVのデータを扱う。ファイル保存では全体をそのまま書き出す
 	void AddTLVBuff(const BYTE* data, DWORD size, const std::function<int(WORD, WORD, WORD)>& funcGetPresent,
@@ -193,6 +197,15 @@ protected:
 	bool rawStream = false;
 	//保存中のファイルがMMT/TLV(.mmts)かどうか
 	bool recordRaw = false;
+	bool recordHasTS = false;
+	bool tsStreamKnown = false;
+	bool recordTSKnown = false;
+	bool recordSwitchFailed = false;
+	bool recordSwitchSubRec = false;
+	wstring recordSwitchPath;
+	SET_CTRL_REC_PARAM recordParam;
+	vector<wstring> recordSaveFolderSub;
+	int recordMaxBuffCount = 0;
 
 	void CheckPittariEvent(const std::function<int(WORD, WORD, WORD)>& funcGetPresent);
 	bool StartWrite(const SET_CTRL_REC_PARAM& recParam, const vector<wstring>& saveFolderSub, int maxBuffCount);

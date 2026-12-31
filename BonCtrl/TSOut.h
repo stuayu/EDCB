@@ -365,6 +365,7 @@ protected:
 	bool enableDecodeFlag;
 	//現在のチャンネルがMMT/TLVか
 	bool tlvStream;
+	bool tsStreamKnown = false;
 	vector<BYTE> tlvSignalBuff;
 	bool emmEnableFlag;
 
