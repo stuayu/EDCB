@@ -64,7 +64,7 @@ function Get-Running($name) {
 }
 # 録画中、または 15 分以内に始まる予約があればその説明を返す
 function Get-Busy {
-    if ((Get-Running 'EpgDataCap_Bon').Count -gt 0) { return 'EpgDataCap_Bon が動いています (録画、EPG取得、または視聴中)。' }
+    if (@(Get-Running 'EpgDataCap_Bon').Count -gt 0) { return 'EpgDataCap_Bon が動いています (録画、EPG取得、または視聴中)。' }
     $file = Join-Path $dir 'Setting\Reserve.txt'
     if (-not (Test-Path -LiteralPath $file)) { return $null }
     $now = Get-Date
@@ -137,7 +137,7 @@ try {
 
     $service = Get-Service -Name 'EpgTimer Service' -ErrorAction SilentlyContinue
     $useService = $service -and $service.Status -eq 'Running'
-    $srv = Get-Running 'EpgTimerSrv'
+    $srv = @(Get-Running 'EpgTimerSrv')
     $gui = @(Get-Running 'EpgTimer') + @(Get-Running 'EpgTimerNW')
     $mySession = (Get-Process -Id $PID).SessionId
     if (-not $useService -and @($srv + $gui | Where-Object { $_.SessionId -ne $mySession }).Count -gt 0) {
@@ -195,7 +195,7 @@ try {
     # 失敗して元に戻した場合も、止めたものは起動し直す
     if ($useService) {
         Start-Service -Name 'EpgTimer Service'
-    } elseif ($srv.Count -gt 0 -and (Get-Running 'EpgTimerSrv').Count -eq 0) {
+    } elseif ($srv.Count -gt 0 -and @(Get-Running 'EpgTimerSrv').Count -eq 0) {
         Start-Process -FilePath $srvPath -WorkingDirectory $dir
     }
     foreach ($path in $guiPaths) { Start-Process -FilePath $path -WorkingDirectory $dir }
