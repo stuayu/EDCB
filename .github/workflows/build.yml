@@ -6,7 +6,16 @@ on:
   workflow_dispatch:
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        run: echo "version=stuayu-$(TZ=Asia/Tokyo date +%Y%m%d).${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: version
     runs-on: windows-latest
     strategy:
       matrix:
@@ -22,6 +31,14 @@ jobs:
 
       - name: Add msbuild to PATH
         uses: microsoft/setup-msbuild@v2
+
+      - name: fork の版を書き込む
+        env:
+          FORK_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          foreach($f in 'Common/ForkVersion.h','EpgTimer/EpgTimer/ForkVersion.cs'){
+            (Get-Content $f -Raw).Replace('"stuayu-dev"', '"' + $env:FORK_VERSION + '"') | Set-Content $f -NoNewline
+          }
 
       - name: MSBuild
         run: |
@@ -48,3 +65,35 @@ jobs:
         with:
           name: EDCB_${{ matrix.platform }}_${{ matrix.configuration }}
           path: Artifact
+
+  release:
+    if: github.ref == 'refs/heads/my-build'
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Package
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          for p in x64 Win32; do
+            d="dist/EDCB_${p}_Release"
+            cp ini/EdcbUpdate.ps1 LICENSE-Civetweb.md "$d/"
+            cp EpgDataCap3/EpgDataCap3/aribtlv/LICENSE "$d/LICENSE-libaribtlv.txt"
+            (cd "$d" && zip -qr "../../EDCB-${VERSION}-${p}.zip" .)
+          done
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "$VERSION" EDCB-"$VERSION"-*.zip --target "$GITHUB_SHA" --title "EDCB $VERSION" \
+            --notes "$(git log -1 --format=%B)
+
+          EpgTimer の 設定 → 基本設定 の「最新版に更新」、または EDCB フォルダの EdcbUpdate.ps1 で更新できます。"
+

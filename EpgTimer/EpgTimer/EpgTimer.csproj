@@ -87,6 +87,7 @@
       <DependentUpon>AddManualAutoAddWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="AppVersion.cs" />
+    <Compile Include="ForkVersion.cs" />
     <Compile Include="AutoAddView.xaml.cs">
       <DependentUpon>AutoAddView.xaml</DependentUpon>
     </Compile>

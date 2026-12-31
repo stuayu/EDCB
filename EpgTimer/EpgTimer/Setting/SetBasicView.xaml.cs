@@ -15,6 +15,22 @@ namespace EpgTimer.Setting
     /// </summary>
     public partial class SetBasicView : UserControl
     {
+        private static string ForkUpdateScriptPath
+        {
+            get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Assembly.GetEntryAssembly().Location), "EdcbUpdate.ps1"); }
+        }
+
+        private void button_forkUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + ForkUpdateScriptPath + "\"");
+                //EpgTimerはスクリプトが終了させるので、設定画面だけ閉じておく
+                Window.GetWindow(this).Close();
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message); }
+        }
+
         private Settings settings { get { return (Settings)DataContext; } }
         public bool IsChangeSettingPath { get; private set; }
 
@@ -82,6 +98,8 @@ namespace EpgTimer.Setting
             try { textBlock_versionText.Text = ((AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(Assembly.GetEntryAssembly(), typeof(AssemblyInformationalVersionAttribute))).InformationalVersion; }
             catch { textBlock_versionText.Text = App.VERSION_TEXT; }
             stackpanel_versionInfo.Visibility = string.IsNullOrEmpty(textBlock_versionText.Text) ? Visibility.Hidden : Visibility.Visible;
+            // 更新はこのPCのファイルを置き換えるので、ネットワーク接続時は出さない
+            button_forkUpdate.Visibility = CommonManager.Instance.NWMode == false && System.IO.File.Exists(ForkUpdateScriptPath) ? Visibility.Visible : Visibility.Collapsed;
 
             if (CommonManager.Instance.NWMode == false)
             {
