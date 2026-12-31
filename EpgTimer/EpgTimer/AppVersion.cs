@@ -4,7 +4,7 @@ namespace EpgTimer
 {
     public partial class App : System.Windows.Application
     {
-        internal const string VERSION_TEXT = (VERSION_TAG != "" ? " " + VERSION_TAG : "") + (VERSION_EXTRA != "" ? " " + VERSION_EXTRA : "");
+        internal const string VERSION_TEXT = " " + FORK_VERSION + (VERSION_TAG != "" ? " " + VERSION_TAG : "") + (VERSION_EXTRA != "" ? " " + VERSION_EXTRA : "");
         const string VERSION_TAG = "tkntrec-261219";
         const string VERSION_EXTRA = "";
     }

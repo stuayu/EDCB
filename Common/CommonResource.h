@@ -2,13 +2,16 @@
 
 // Only ASCII characters can be used here.
 
+// Version of the stuayu fork. CI rewrites ForkVersion.h.
+#include "ForkVersion.h"
+
 #ifndef EDCB_VERSION_TEXT
 #if defined(EDCB_VERSION_TAG) && defined(EDCB_VERSION_EXTRA)
-#define EDCB_VERSION_TEXT " " EDCB_VERSION_TAG " " EDCB_VERSION_EXTRA
+#define EDCB_VERSION_TEXT " " EDCB_FORK_VERSION " " EDCB_VERSION_TAG " " EDCB_VERSION_EXTRA
 #elif defined(EDCB_VERSION_TAG)
-#define EDCB_VERSION_TEXT " " EDCB_VERSION_TAG
+#define EDCB_VERSION_TEXT " " EDCB_FORK_VERSION " " EDCB_VERSION_TAG
 #elif defined(EDCB_VERSION_EXTRA)
-#define EDCB_VERSION_TEXT " " EDCB_VERSION_EXTRA
+#define EDCB_VERSION_TEXT " " EDCB_FORK_VERSION " " EDCB_VERSION_EXTRA
 #endif
 #endif
 
