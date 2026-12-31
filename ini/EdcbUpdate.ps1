@@ -183,8 +183,11 @@ try {
         foreach ($d in $done) {
             $dst = Join-Path $dir $d[0]
             try {
-                if ($d[1]) { Copy-Item -LiteralPath (Join-Path $backup $d[0]) -Destination $dst -Force }
-                else { Remove-Item -LiteralPath $dst -Force }
+                if ($d[1]) {
+                    $old = Join-Path $backup $d[0]
+                    if ((Get-FileHash -LiteralPath $dst).Hash -ne (Get-FileHash -LiteralPath $old).Hash) { Copy-Item -LiteralPath $old -Destination $dst -Force }
+                }
+                elseif (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Force }
             } catch { Say "戻せませんでした: $dst ($($_.Exception.Message))" }
         }
     }
